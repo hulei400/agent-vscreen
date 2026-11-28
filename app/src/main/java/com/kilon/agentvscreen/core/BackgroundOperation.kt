@@ -766,6 +766,9 @@ object BackgroundOperation {
             else { _state.update(update); Control.bump() }
         }
         Control.fence(display?.takeIf { !it.released }?.displayId, e, agentAllowedAfter && agentMayAct(_state.value))
+        // 2.0.2-beta1: whenever control changes hands (takeover, hand-back, Stop) the screen's windows are put back
+        // to full screen before the next look: what the user did with them is not left for the agent to find.
+        VScreenHandoff.settleAsync(currentDisplayId(), "control")
     }
 
     private val controlLock = Any()

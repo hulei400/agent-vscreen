@@ -66,6 +66,13 @@ object VScreenOwnership {
     /** `handoff out` moved [pkg] (task [taskId]) to the main screen on purpose. */
     fun handedOut(ctx: Context, session: String, pkg: String, taskId: Int, page: String?) = record(ctx, Given(pkg, taskId, session, System.currentTimeMillis(), "agent", page))
 
+    /** The user's own "move to main screen" button moved [pkg]: it is theirs until they hand it back. */
+    fun movedByUser(ctx: Context, session: String, pkg: String, taskId: Int, page: String?) =
+        record(ctx, Given(pkg, taskId, session, System.currentTimeMillis(), "user", page))
+
+    /** Runs [block] while no watch tick can look (the tick holds the same lock). */
+    fun <T> whileWatching(block: () -> T): T = synchronized(this) { block() }
+
     private fun record(ctx: Context, g: Given) {
         _given.update { it + (g.pkg to g) }
         AppLogger.info(TAG, "${g.pkg} (task ${g.taskId}) is with the user on the main screen (${g.why})")
@@ -100,7 +107,9 @@ object VScreenOwnership {
         if (!moved && vs != null && onMain) return line // nothing changed: it stays with the user
         _given.update { it - pkg }
         runCatching { ctx.getSystemService(android.app.NotificationManager::class.java)?.cancel(nudgeId(pkg)) }
-        if (moved) runCatching { BackgroundOperation.currentDisplay()?.requestFreshFrame() }
+        // 2.0.2-beta1: the app may come back turned (the user watched landscape on the main screen): the screen's
+        // rotation is read again now, like `handoff in` does, not at the agent's next action.
+        if (moved) runCatching { BackgroundOperation.currentDisplay()?.let { d -> BackgroundOperation.syncRotation(d); d.requestFreshFrame() } }
         val now = if (moved && vs != null) runCatching { VScreenShell.topActivity(vs) }.getOrNull() else null
         AppLogger.info(TAG, "$pkg handed back by $by (moved=$moved)")
         com.kilon.agentvscreen.host.quiet("handback-event") {
@@ -199,7 +208,10 @@ object VScreenOwnership {
         val stretch = stretchNow()
         val session = st.ownerSessionId ?: stretch?.session
         val main = VScreenHandoff.tasksOrNull(0) ?: return
-        val onScreen = if (vs == null) emptyMap() else (VScreenHandoff.tasksOrNull(vs) ?: return).associate { it.taskId to it.pkg }
+        val onScreenTasks = if (vs == null) emptyList<VScreenHandoff.TaskRef>() else (VScreenHandoff.tasksOrNull(vs) ?: return)
+        // 2.0.2-beta1: the one rule for windows on our screen, whatever changed a mode (TaskWindows).
+        if (vs != null && onScreenTasks.any { !TaskWindows.isFullscreen(it.windowingMode) }) VScreenHandoff.settleAsync(vs, "watch")
+        val onScreen = onScreenTasks.associate { it.taskId to it.pkg }
         val mainIds = main.associate { it.taskId to it.pkg }
         val front = main.firstOrNull { it.visible }
         val frontBefore = lastFront

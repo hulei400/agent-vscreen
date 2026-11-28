@@ -480,7 +480,7 @@ class FullscreenActivity : PageActivity() {
                         }
                         Pill(tr(S.fullscreen_activity_move_to_main_screen), Icons.Filled.PhoneAndroid, Color(0x22FFFFFF), Color.White) {
                             Thread {
-                                val (ok, msg) = runCatching { VScreenHandoff.userToMain(session) }.getOrElse { false to (it.message ?: tr(S.fullscreen_activity_failed)) }
+                                val (ok, msg) = runCatching { VScreenHandoff.userToMain(applicationContext, session) }.getOrElse { false to (it.message ?: tr(S.fullscreen_activity_failed)) }
                                 toast(msg); if (ok) runOnUiThread { back() }
                             }.start()
                         }
