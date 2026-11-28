@@ -563,12 +563,13 @@ class VScreenDisplayService : Binder {
                     val roots = all.filter { it.displayId == id }
                     val rows = roots.flatMap { r ->
                         // AOSP reports leaf IDs bottom first within each root. Report only the top leaf visible.
-                        r.children.asReversed().mapIndexed { i, c -> listOf(c.first, c.second, if (i == 0 && r.visible) 1 else 0, r.type, if (i == 0) r.top else null) }
+                        r.children.asReversed().mapIndexed { i, c -> listOf(c.first, c.second, if (i == 0 && r.visible) 1 else 0, r.type, if (i == 0) r.top else null, r.mode) }
                     }
                     out.writeInt(0); out.writeInt(rows.size)
                     rows.forEach { row ->
                         out.writeInt(row[0] as Int); out.writeString(row[1] as String?); out.writeInt(row[2] as Int)
                         out.writeInt(row[3] as Int); out.writeString(row[4] as String?)
+                        out.writeInt(row[5] as Int) // protocol 20: the root's window mode
                     }
                 }
                 FOCUSED -> {
@@ -727,6 +728,12 @@ class VScreenDisplayService : Binder {
                     val id = data.readInt()
                     val res = isDisplayInteractive(id)
                     out.writeInt(0); out.writeInt(res)
+                }
+                NORMALIZE_WINDOWS -> {
+                    val id = data.readInt()
+                    val (done, failed) = normalizeWindows(id)
+                    out.writeInt(0); out.writeInt(done.size); done.forEach(out::writeString)
+                    out.writeInt(failed.size); failed.forEach { (t, c, why) -> out.writeInt(t); out.writeString(c); out.writeString(why) }
                 }
             }
         } catch (t: Throwable) {
@@ -1209,7 +1216,10 @@ class VScreenDisplayService : Binder {
     }.getOrNull() ?: Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)!!
 
     /** One root task as the system reports it: its display, child tasks (id, component), visibility, activity type, top activity. */
-    private class Root(val displayId: Int, val children: List<Pair<Int, String?>>, val visible: Boolean, val type: Int, val top: String?)
+    private class Root(val displayId: Int, val children: List<Pair<Int, String?>>, val visible: Boolean, val type: Int, val top: String?,
+                       val rootId: Int = -1, val mode: Int = TaskWindows.UNDEFINED, val raw: Any? = null) {
+        fun view() = TaskWindows.RootView(rootId, mode, type, children.map { it.first })
+    }
 
     private fun pub(o: Any, name: String): Any? = runCatching { o.javaClass.getField(name).get(o) }.getOrNull()
 
@@ -1229,7 +1239,122 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(0)
         }
         val top = (pub(o, "topActivity") as? android.content.ComponentName)?.flattenToShortString()
-        return Root(disp, kids, (pub(o, "visible") as? Boolean) ?: false, type, top)
+        val rootId = (ownId ?: pub(o, "stackId") as? Int) ?: -1
+        return Root(disp, kids, (pub(o, "visible") as? Boolean) ?: false, type, top, rootId, modeOf(o), o)
+    }
+
+    /** The window mode of a task / root task info (TaskInfo.getWindowingMode, or its configuration's). */
+    private fun modeOf(o: Any): Int = runCatching { o.javaClass.getMethod("getWindowingMode").invoke(o) as Int }.getOrElse {
+        runCatching {
+            val cfg = pub(o, "configuration") as android.content.res.Configuration
+            val wc = cfg.javaClass.getField("windowConfiguration").get(cfg)
+            wc.javaClass.getMethod("getWindowingMode").invoke(wc) as Int
+        }.getOrDefault(TaskWindows.UNDEFINED)
+    }
+
+    // ── 2.0.2-beta1: window modes on our screens ([TaskWindows]) ─────────────────────────────────────
+
+    /** (task, mode) pairs the system refused to make full screen: not tried again every second. */
+    private val windowGivenUp = HashSet<Pair<Int, Int>>()
+
+    /** Running leaf tasks (TaskInfo with their own window token), every display. */
+    private fun runningTasks(): List<Any> {
+        val a = atmService()
+        for (m in a.javaClass.methods.filter { it.name == "getTasks" }.sortedByDescending { it.parameterTypes.size }) {
+            val p = m.parameterTypes
+            val args: Array<Any?> = when {
+                p.size == 4 && p[3] == Int::class.javaPrimitiveType -> arrayOf(200, false, false, -1)
+                p.size == 3 -> arrayOf(200, false, false)
+                p.size == 1 -> arrayOf(200)
+                else -> continue
+            }
+            val r = runCatching { m.invoke(a, *args) as? List<*> }.getOrNull() ?: continue
+            return r.filterNotNull()
+        }
+        return emptyList()
+    }
+
+    /** The task's window token: its root task info when it is a root, else the running task list's entry. */
+    private fun tokenOf(taskId: Int, roots: List<Root>): Any? {
+        roots.firstOrNull { it.rootId == taskId }?.raw?.let { o -> pub(o, "token")?.let { return it } }
+        return runningTasks().firstOrNull { pub(it, "taskId") == taskId }?.let { pub(it, "token") }
+    }
+
+    private fun applyWct(build: (wct: Any, tokenClass: Class<*>) -> Unit) {
+        val wctClass = Class.forName("android.window.WindowContainerTransaction")
+        val tokenClass = Class.forName("android.window.WindowContainerToken")
+        val wct = wctClass.getConstructor().newInstance()
+        build(wct, tokenClass)
+        val a = atmService()
+        val org = a.javaClass.getMethod("getWindowOrganizerController").invoke(a)!!
+        org.javaClass.getMethod("applyTransaction", wctClass).invoke(org, wct)
+    }
+
+    /**
+     * Make one task full screen ([TaskWindows.Fix]). Through a window container transaction (Android 11+, the system's
+     * own way, MANAGE_ACTIVITY_TASKS), else the older setTaskWindowingMode. Returns how, or throws.
+     */
+    private fun makeFullscreen(fix: TaskWindows.Fix): String {
+        val notes = ArrayList<String>()
+        val wct = runCatching {
+            val roots = rootTasks()
+            val token = tokenOf(fix.taskId, roots) ?: error("no window token for task ${fix.taskId}")
+            if (fix.detach) applyWct { w, tc ->
+                // A null parent is the display's own task area: the task leaves its split parent, alone, as a root.
+                w.javaClass.getMethod("reparent", tc, tc, Boolean::class.javaPrimitiveType).invoke(w, token, null, true)
+            }
+            applyWct { w, tc ->
+                w.javaClass.getMethod("setWindowingMode", tc, Int::class.javaPrimitiveType).invoke(w, token, TaskWindows.FULLSCREEN)
+                if (fix.toBack) w.javaClass.getMethod("reorder", tc, Boolean::class.javaPrimitiveType).invoke(w, token, false)
+            }
+        }
+        if (wct.isSuccess && settled(fix.taskId)) return "transaction"
+        wct.exceptionOrNull()?.let { notes += "transaction: " + causeText(it) }
+        val legacy = runCatching {
+            val a = atmService()
+            a.javaClass.getMethod("setTaskWindowingMode", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .invoke(a, fix.taskId, TaskWindows.FULLSCREEN, !fix.toBack)
+        }
+        if (legacy.isSuccess && settled(fix.taskId)) return "setTaskWindowingMode"
+        legacy.exceptionOrNull()?.let { notes += "setTaskWindowingMode: " + causeText(it) }
+        error(notes.ifEmpty { listOf("still ${TaskWindows.name(fix.fromMode)}") }.joinToString("; "))
+    }
+
+    private fun causeText(t: Throwable): String {
+        val e = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
+        return "${e.javaClass.simpleName}: ${e.message}".take(160)
+    }
+
+    /** The task's root is full screen now (the system applies a transaction at once; one short wait for slower ROMs). */
+    private fun settled(taskId: Int): Boolean {
+        repeat(3) { i ->
+            if (i > 0) Thread.sleep(80)
+            val r = runCatching { rootTasks().firstOrNull { rt -> rt.children.any { it.first == taskId } || rt.rootId == taskId } }.getOrNull()
+            if (r != null && TaskWindows.isFullscreen(r.mode)) return true
+        }
+        return false
+    }
+
+    /**
+     * Every app task on [displayId] full screen ([TaskWindows.fixes]). Returns (fixed, failed rows (task, component,
+     * why)). Only on a screen of ours, never the main screen.
+     */
+    private fun normalizeWindows(displayId: Int): Pair<List<String>, List<Triple<Int, String?, String>>> {
+        if (displayId <= android.view.Display.DEFAULT_DISPLAY || !mayInject(displayId)) return emptyList<String>() to emptyList()
+        val roots = rootTasks().filter { it.displayId == displayId }
+        val fixes = synchronized(windowGivenUp) { TaskWindows.fixes(roots.map { it.view() }, windowGivenUp) }
+        val done = ArrayList<String>(); val failed = ArrayList<Triple<Int, String?, String>>()
+        for (f in fixes) {
+            val comp = roots.firstNotNullOfOrNull { r -> r.children.firstOrNull { it.first == f.taskId }?.second }
+            runCatching { makeFullscreen(f) }
+                .onSuccess { done += "task ${f.taskId} ${TaskWindows.name(f.fromMode)} -> fullscreen ($it)" }
+                .onFailure {
+                    synchronized(windowGivenUp) { windowGivenUp += f.taskId to f.fromMode }
+                    failed += Triple(f.taskId, comp, it.message ?: it.javaClass.simpleName)
+                }
+        }
+        if (done.isNotEmpty() || failed.isNotEmpty()) System.err.println("vscreen-service: windows on $displayId: $done failed=$failed")
+        return done to failed
     }
 
     /** Every root task on every display, top first per display (ActivityTaskManager, display-scoped by the system itself). */
@@ -1263,27 +1388,21 @@ class VScreenDisplayService : Binder {
         val m = runCatching { atm.javaClass.getMethod("moveRootTaskToDisplay", ip, ip) }.getOrNull()
             ?: atm.javaClass.getMethod("moveStackToDisplay", ip, ip)
         // On some ROMs (vivo) an app task sits inside another root task: the system only knows the root's id.
-        val root = runCatching { rootIdOf(taskId) }.getOrNull()
-        val ids = listOfNotNull(root, taskId).distinct()
+        // 2.0.2-beta1: only a root that holds this task alone. A split-screen parent is never moved (the user's other
+        // app went along): the task is taken out of it first, alone ([TaskWindows]).
+        val findRoot = { runCatching { rootTasks().firstOrNull { r -> r.rootId == taskId || r.children.any { it.first == taskId } } }.getOrNull() }
+        var root = findRoot()
+        if (TaskWindows.detachBeforeMove(root?.view(), taskId)) {
+            makeFullscreen(TaskWindows.Fix(taskId, root!!.mode, detach = true, toBack = false))
+            root = findRoot()
+        }
+        val ids = TaskWindows.moveIds(root?.view(), taskId)
         var last: Throwable? = null
         for (id in ids) {
             try { m.invoke(atm, id, displayId); return } catch (t: Throwable) { last = t }
         }
         val e = (last as? java.lang.reflect.InvocationTargetException)?.targetException ?: last
         throw IllegalStateException("tried root ${ids.joinToString("/")}: ${e?.javaClass?.simpleName}: ${e?.message}")
-    }
-
-    /** The root task that holds [taskId] (its own id when it is a root). */
-    private fun rootIdOf(taskId: Int): Int? {
-        val a = atmService()
-        val list = runCatching { a.javaClass.getMethod("getAllRootTaskInfos").invoke(a) }
-            .getOrElse { a.javaClass.getMethod("getAllStackInfos").invoke(a) } as List<*>
-        for (o in list.filterNotNull()) {
-            val own = (pub(o, "taskId") ?: pub(o, "stackId")) as? Int
-            val kids = (pub(o, "childTaskIds") ?: pub(o, "taskIds")) as? IntArray
-            if (own == taskId || kids?.contains(taskId) == true) return own
-        }
-        return null
     }
 
     private fun create(name: String, w: Int, h: Int, dpi: Int, requested: Int, surface: Surface?): VirtualDisplay {
@@ -1395,6 +1514,12 @@ class VScreenDisplayService : Binder {
         const val RESTORE_MAIN_FOCUS = FIRST_CALL_TRANSACTION + 25
         /** Optional read-only probe for per-display interactive state (PROTOCOL remains 19). */
         const val IS_DISPLAY_INTERACTIVE = FIRST_CALL_TRANSACTION + 26
+        /**
+         * 2.0.2-beta1 (protocol 20): every app task on a screen of ours full screen ([TaskWindows]). in displayId
+         * out: status, n, n x line (what changed), m, m x (taskId, component|null, why) the system refused.
+         * LIST_TASKS rows end with the root's window mode; MOVE_TASK takes a task out of a split parent alone.
+         */
+        const val NORMALIZE_WINDOWS = FIRST_CALL_TRANSACTION + 27
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
         /**
          * 2.0.0-beta12 (test on HONOR: `key back`, `esc` did nothing on the screen while enter/del worked): BACK went in
@@ -1425,7 +1550,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = IS_DISPLAY_INTERACTIVE
+        const val LAST_CALL = NORMALIZE_WINDOWS
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** "allow" / "ignore" / "default" … as `appops get` says it, or null when it cannot be read. */
@@ -1441,7 +1566,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 19
+        const val PROTOCOL = 20
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

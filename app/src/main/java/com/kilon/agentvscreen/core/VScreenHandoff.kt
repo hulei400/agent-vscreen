@@ -27,7 +27,9 @@ import com.kilon.agentvscreen.host.AppLogger
 internal object VScreenHandoff {
     private const val TAG = "VScreenHandoff"
 
-    data class TaskRef(val taskId: Int, val pkg: String, val visible: Boolean, val foreground: Boolean = visible)
+    data class TaskRef(val taskId: Int, val pkg: String, val visible: Boolean, val foreground: Boolean = visible,
+                       /** 2.0.2-beta1: the task's window mode ([TaskWindows]). */
+                       val windowingMode: Int = TaskWindows.UNDEFINED)
 
     /** Standard (app) tasks on [displayId], top first. Home/recents/assistant tasks are left out. */
     fun tasksOn(displayId: Int): List<TaskRef> = tasksOrNull(displayId).orEmpty()
@@ -39,7 +41,7 @@ internal object VScreenHandoff {
             val frontId = list.firstOrNull { it.isAppTask && it.visible }?.taskId
             return list.filter { it.isAppTask }.mapNotNull { t ->
                 val pkg = (t.component ?: t.rootTop)?.substringBefore('/')?.takeUnless { it == "unknown" }
-                pkg?.let { TaskRef(t.taskId, it, t.visible, t.taskId == frontId) }
+                pkg?.let { TaskRef(t.taskId, it, t.visible, t.taskId == frontId, t.windowingMode) }
             }
                 .distinctBy { it.taskId }.sortedByDescending { it.foreground }
         }
@@ -84,14 +86,57 @@ internal object VScreenHandoff {
         val out = r.combined.trim()
         val shellErr = r.exitCode != 0 || Regex("Exception|Error|Unknown|unknown|Permission Denial|not found").containsMatchIn(out)
         notes += tr(S.vscreen_handoff_am_display_move_stack) + if (shellErr) (out.lines().firstOrNull { it.isNotBlank() }?.take(160) ?: "exit ${r.exitCode}") else tr(S.vscreen_handoff_done)
-        if (!shellErr && landed(taskId, pkg, toDisplay)) return Moved(true, "am display move-stack", notes.joinToString(tr(S.agent_guide_sep)))
+        if (!shellErr && landed(taskId, pkg, toDisplay)) return arrived(toDisplay, Moved(true, "am display move-stack", notes.joinToString(tr(S.agent_guide_sep))))
         val s = VScreenRemoteDisplay.moveTask(taskId, toDisplay)
         val okSvc = s.getOrNull()?.first == true
         notes += tr(S.vscreen_handoff_screen_service_moveroottasktodisplay) + if (okSvc) tr(S.vscreen_handoff_done) else (s.getOrNull()?.second ?: s.exceptionOrNull()?.message ?: tr(S.fullscreen_activity_failed))
-        if (okSvc && landed(taskId, pkg, toDisplay)) return Moved(true, "moveRootTaskToDisplay", notes.joinToString(tr(S.agent_guide_sep)))
+        if (okSvc && landed(taskId, pkg, toDisplay)) return arrived(toDisplay, Moved(true, "moveRootTaskToDisplay", notes.joinToString(tr(S.agent_guide_sep))))
         if (okSvc || !shellErr) notes += tr(S.vscreen_handoff_the_command_ran_but_the)
         AppLogger.warning(TAG, "move task $taskId ($pkg) -> display $toDisplay failed: $notes")
         return Moved(false, "", notes.joinToString(tr(S.agent_guide_sep)))
+    }
+
+    /** A task reached [toDisplay]: on one of our screens it is made full screen before anyone looks ([settle]). */
+    private fun arrived(toDisplay: Int, m: Moved): Moved {
+        if (toDisplay != android.view.Display.DEFAULT_DISPLAY) settle(toDisplay, "moved in")
+        return m
+    }
+
+    @Volatile private var settling = false
+
+    /**
+     * 2.0.2-beta1: every app task on our screen [displayId] full screen ([TaskWindows]). A task arrives in whatever window
+     * mode it had (the user's floating window, split screen, picture-in-picture); left so, it is a small window over a
+     * background nothing repaints, and the agent sees and taps the wrong picture. Called after every move onto our screen,
+     * when the user hands the screen back, and from the ownership watch once a second (any other way a mode changes).
+     * When the system refuses, the app is brought to the front once with a full-screen launch (`--windowingMode 1`),
+     * the system's own launch path. Returns what changed (null when nothing did).
+     */
+    fun settle(displayId: Int, why: String): String? {
+        // Only through the screen service, which holds our screens; never binds or waits for it here.
+        if (displayId == android.view.Display.DEFAULT_DISPLAY || !VScreenRemoteDisplay.isConnected()) return null
+        val r = VScreenRemoteDisplay.normalizeWindows(displayId).getOrElse {
+            AppLogger.warning(TAG, "settle $displayId ($why): ${it.message}"); return null
+        }
+        val lines = ArrayList(r.changed)
+        for ((task, comp, err) in r.refused) {
+            val pkg = comp?.substringBefore('/') ?: continue
+            val launcher = VScreenShell.resolveLauncher(pkg) ?: continue
+            val res = VScreenShell.run(arrayOf("am", "start", "--display", displayId.toString(), "--windowingMode", "1",
+                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10000000", "-n", launcher), 10_000L)
+            lines += "task $task: $err; full-screen launch exit ${res.exitCode}"
+        }
+        if (lines.isEmpty()) return null
+        AppLogger.info(TAG, "windows on $displayId ($why): $lines")
+        runCatching { BackgroundOperation.currentDisplay()?.takeIf { it.displayId == displayId }?.requestFreshFrame() }
+        return lines.joinToString("; ")
+    }
+
+    /** [settle] off the caller's thread, one at a time (the ownership watch and a hand-back may ask together). */
+    fun settleAsync(displayId: Int?, why: String) {
+        if (displayId == null || displayId == android.view.Display.DEFAULT_DISPLAY) return
+        synchronized(this) { if (settling) return; settling = true }
+        Thread({ try { settle(displayId, why) } finally { settling = false } }, "vscreen-settle").apply { isDaemon = true; start() }
     }
 
     /**
@@ -117,11 +162,15 @@ internal object VScreenHandoff {
     }
 
     /** The user's own button (full-screen view): put the app on the background screen in front of them. */
-    fun userToMain(sessionId: String): Pair<Boolean, String> {
+    fun userToMain(ctx: Context, sessionId: String): Pair<Boolean, String> {
         val d = BackgroundOperation.previewDisplayFor(sessionId) ?: return false to tr(S.vscreen_handoff_the_screen_is_gone)
         val pkg = VScreenShell.topPackage(d.displayId) ?: return false to tr(S.vscreen_handoff_no_app_on_the_screen)
         val task = VScreenShell.taskIdOn(d.displayId, pkg) ?: return false to tr(S.vscreen_handoff_cannot_find_s_task_on, pkg)
-        val m = move(task, pkg, 0)
+        // 2.0.2-beta1: the move and "the user has it now" are one step under the ownership watch's lock. Before, a watch
+        // tick between them, while an agent command ran, filed the user's own move as the agent's (MAIN_SCREEN_CHANGED in
+        // that agent's reply), and the app was never offered back with a hand-back notification.
+        val page = runCatching { synchronized(com.kilon.agentvscreen.cmd.VScreenOffloadHandler.lastActivity) { com.kilon.agentvscreen.cmd.VScreenOffloadHandler.lastActivity[d.displayId] } }.getOrNull()
+        val m = VScreenOwnership.whileWatching { move(task, pkg, 0).also { if (it.ok) VScreenOwnership.movedByUser(ctx, sessionId, pkg, task, page) } }
         return if (m.ok) true to tr(S.vscreen_handoff_moved_to_the_main_screen, pkg) else false to tr(S.vscreen_handoff_the_system_does_not_allow, m.detail.take(120))
     }
 

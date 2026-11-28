@@ -37,6 +37,22 @@ object Changes {
 
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
+        Release(
+            versionCode = 78,
+            versionName = "2.0.2-beta1",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "交还的应用恢复全屏",
+                    "接管或交给你期间应用被开成小窗、分屏或画中画后，交还时会自动恢复为全屏，副屏不再残留缩小的窗口和阴影；从分屏交还只移走这一个应用，另一半留在主屏。",
+                    "Handed-back apps return full screen",
+                    "An app you used as a floating window, in split screen or picture-in-picture is made full screen again when it comes back to the background screen, with no small window or shadow left behind. Handing back from split screen moves only that app; the other half stays on the main screen.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "移到主屏后可直接交还",
+                    "在全屏页点“移到主屏”后，应用记为在你手上，可从悬浮窗、首页或通知交还；不再被误记为 AI 的操作。",
+                    "Hand back after Move to main screen",
+                    "After Move to main screen on the full-screen page the app is marked as yours and can be handed back from the floating window, home or the notification; it is no longer filed as the AI's own move.",
+                    null),
+            ),
+        ),
         // 2.0.1: the stable build of 2.0.1-beta1 and -beta2 (same code); upgraders from 2.0.0 see those two entries.
         Release(
             versionCode = 77,

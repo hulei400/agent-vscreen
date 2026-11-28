@@ -285,7 +285,9 @@ internal object VScreenRemoteDisplay {
         call(VScreenDisplayService.REMOVE_TASK, { it.writeInt(taskId); it.writeInt(displayId) }) { it.readInt() != 0 }
 
     /** A task on a display, as ActivityTaskManager reports it (display-scoped by the system, not by parsing dumpsys). */
-    data class DisplayTask(val taskId: Int, val component: String?, val visible: Boolean, val activityType: Int, val rootTop: String?) {
+    data class DisplayTask(val taskId: Int, val component: String?, val visible: Boolean, val activityType: Int, val rootTop: String?,
+                           /** 2.0.2-beta1: its root's window mode ([TaskWindows]); 0 = undefined (inherits the screen's). */
+                           val windowingMode: Int = TaskWindows.UNDEFINED) {
         val pkg: String? get() = (rootTop ?: component)?.substringBefore('/')
         /** HOME = 2, RECENTS = 3, ASSISTANT = 4, DREAM = 5. */
         val isAppTask: Boolean get() = activityType !in setOf(2, 3, 4, 5)
@@ -301,7 +303,17 @@ internal object VScreenRemoteDisplay {
 
     fun listTasks(displayId: Int): Result<List<DisplayTask>> = call(VScreenDisplayService.LIST_TASKS, { it.writeInt(displayId) }) { r ->
         val n = r.readInt()
-        (0 until n).map { DisplayTask(r.readInt(), r.readString(), r.readInt() != 0, r.readInt(), r.readString()) }
+        (0 until n).map { DisplayTask(r.readInt(), r.readString(), r.readInt() != 0, r.readInt(), r.readString(), r.readInt()) }
+    }
+
+    /** What [normalizeWindows] did: lines for what changed, and the tasks the system refused (id, component, why). */
+    data class WindowFix(val changed: List<String>, val refused: List<Triple<Int, String?, String>>)
+
+    /** 2.0.2-beta1: every app task on [displayId] (a screen of ours) full screen; see [TaskWindows]. */
+    fun normalizeWindows(displayId: Int): Result<WindowFix> = call(VScreenDisplayService.NORMALIZE_WINDOWS, { it.writeInt(displayId) }) { r ->
+        val changed = List(r.readInt()) { r.readString().orEmpty() }
+        val refused = List(r.readInt()) { Triple(r.readInt(), r.readString(), r.readString().orEmpty()) }
+        WindowFix(changed, refused)
     }
 
     /** (displayId, taskId) that has the system's input focus. */
