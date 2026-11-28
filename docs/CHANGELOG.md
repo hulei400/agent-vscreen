@@ -2,6 +2,10 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.1 (versionCode 77)
+
+- **Stable release**: the 2.0.1-beta1 and 2.0.1-beta2 changes below, unchanged.
+
 ## 2.0.1-beta2 (versionCode 76)
 
 - **Japanese UI, language follows the system**: added a Japanese UI (`assets/i18n/ja.json`, looked up by the English text); the default language follows the system (Japanese, Chinese, otherwise English).
