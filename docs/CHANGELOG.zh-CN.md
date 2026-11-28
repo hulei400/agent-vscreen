@@ -2,6 +2,10 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.1（versionCode 77）
+
+- **正式版**：包含下面 2.0.1-beta1、2.0.1-beta2 的全部改动，代码不变。
+
 ## 2.0.1-beta2（versionCode 76）
 
 - **日语界面，语言默认跟随系统**：新增日语界面（`assets/i18n/ja.json`，按英文原文查表）；默认语言跟随系统（日语、中文，其它为英文）。

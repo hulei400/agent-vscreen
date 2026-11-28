@@ -37,6 +37,12 @@ object Changes {
 
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
+        // 2.0.1: the stable build of 2.0.1-beta1 and -beta2 (same code); upgraders from 2.0.0 see those two entries.
+        Release(
+            versionCode = 77,
+            versionName = "2.0.1",
+            items = emptyList(),
+        ),
         Release(
             versionCode = 76,
             versionName = "2.0.1-beta2",
