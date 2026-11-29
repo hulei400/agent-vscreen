@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 79,
+            versionName = "2.0.2-beta2",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "按需模式用完自动关闭",
+                    "服务为按需启动时，agent 用完后约 20 秒关闭副屏和上面的应用，随后停止服务；本机 agent 发出命令或预约时间到时仍会自动启动。你接管或查看副屏时不会关闭，首页和通知会写明保持运行的原因。",
+                    "On demand shuts down when finished",
+                    "When the service runs on demand, the background screen and its apps close about 20 seconds after the agent is finished, then the service stops; a local agent's command or a booked time still starts it. Nothing closes while you control or view the screen, and the home page and notification say what keeps it running.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 78,
             versionName = "2.0.2-beta1",
             items = listOf(
