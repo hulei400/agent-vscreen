@@ -392,7 +392,7 @@ object BackgroundOperation {
         val now = synchronized(lock) { holds = (holds + if (on) 1 else -1).coerceAtLeast(0); holds }
         _awakeHolds.value = now
         if (on) {
-            VScreenAwake.kick(tr(S.background_operation_watching))
+            VScreenAwake.kick("watching")
             mainHandler.removeCallbacks(idlePark)
             display?.takeIf { it.parked }?.let { d -> runCatching { unpark(d) } }
         } else if (now == 0 && _state.value.idle && display != null) {
@@ -696,7 +696,7 @@ object BackgroundOperation {
         _activeTurns.value = activeSnap
         // A window the user hid during the previous turn comes back for the new one.
         if (_state.value.windowHidden) _state.update { it.copy(windowHidden = false) }
-        VScreenAwake.kick(tr(S.background_operation_task_started))
+        VScreenAwake.kick("task started")
     }
 
     /**
@@ -822,7 +822,7 @@ object BackgroundOperation {
         controlChange(agentAllowedAfter = false) { it.copy(takeoverSessionId = sessionId, userStopped = false, stoppedAt = 0L) }
         if (wasStopped) AppLogger.info(TAG, "user took over a stopped screen")
         clearParking(sessionId)
-        VScreenAwake.kick(tr(S.background_operation_user_takeover))
+        VScreenAwake.kick("user takeover")
         return true
     }
 
