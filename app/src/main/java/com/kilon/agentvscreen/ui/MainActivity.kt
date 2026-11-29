@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity(), AppHost {
             "RULES", "PERMS" -> Route.Rules
             "SCHEDULE", "SCHEDULES" -> Route.Schedules
             "LESSONS" -> Route.Lessons
+            "KEPT", "KEPT_SHARE" -> Route.KeptShare
             "LOG" -> Route.Log
             "SETUP" -> Route.Setup
             "DIAG" -> Route.Diag
@@ -67,12 +68,29 @@ class MainActivity : ComponentActivity(), AppHost {
         super.onCreate(savedInstanceState)
         if (MainDisplay.moved(this)) return
         val page = intent?.getStringExtra(EXTRA_PAGE)
-        setContent { AvsTheme { AppRoot(this, routeOf(page)?.takeIf { it != Route.Connect }, snack, tabOf(page)) } }
+        val pack = takePack(intent)
+        setContent { AvsTheme { AppRoot(this, if (pack) Route.KeptShare else routeOf(page)?.takeIf { it != Route.Connect }, snack, if (pack) 0 else tabOf(page)) } }
+    }
+
+    /**
+     * 2.0.2-beta2: another app shared (or opened) a file with us: read it now, while the grant holds, and let the
+     * import page show it. Returns whether this intent carried one.
+     */
+    private fun takePack(i: android.content.Intent?): Boolean {
+        val uri = when (i?.action) {
+            android.content.Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else @Suppress("DEPRECATION") (i.getParcelableExtra(android.content.Intent.EXTRA_STREAM) as? android.net.Uri)
+            android.content.Intent.ACTION_VIEW -> i.data
+            else -> null
+        } ?: return false
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { KeptShare.incoming.value = KeptShare.readUri(this@MainActivity, uri) ?: "" }
+        return true
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (takePack(intent)) { pageRequests.value = System.nanoTime() to "KEPT"; return }
         intent.getStringExtra(EXTRA_PAGE)?.let { pageRequests.value = System.nanoTime() to it }
     }
 

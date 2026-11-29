@@ -42,9 +42,11 @@ internal object VScreenMap {
                   /** 1.4.0-beta13 (test B6): the teach request it answered ("what:name"), so the same teach finds it again. */
                   val asked: String? = null,
                   /** 2.0.0-beta16 (Item 4): epoch ms when this segment was last replayed via `use`. */
-                  var lastUsedAt: Long = 0L) {
+                  var lastUsedAt: Long = 0L,
+                  /** 2.0.2-beta2: it came from a shared pack (KeptPack), not made on this phone. */
+                  val imported: Boolean = false) {
         fun json(): JSONObject = JSONObject().put("name", name).put("steps", steps).put("at", at).put("uses", uses).also { o -> start?.let { o.put("start", it) }; by?.let { o.put("by", it) }
-            if (taught) o.put("taught", true); asked?.let { o.put("asked", it) }; if (lastUsedAt > 0L) o.put("last_used_at", lastUsedAt) }
+            if (taught) o.put("taught", true); asked?.let { o.put("asked", it) }; if (lastUsedAt > 0L) o.put("last_used_at", lastUsedAt); if (imported) o.put("imported", true) }
     }
 
     class AppMap(val pkg: String) {
@@ -75,7 +77,7 @@ internal object VScreenMap {
             m.seq = o.optInt("seq")
             arr(o, "notes").forEach { n -> m.notes += Note(n.getInt("id"), n.getString("text"), n.optLong("at"), n.optString("by").ifEmpty { null }, n.optString("app_version").ifEmpty { null }) }
             arr(o, "segments").forEach { s -> m.segments += Segment(s.getString("name"), s.getString("steps"), s.optLong("at"), s.optInt("uses"), s.optJSONObject("start"), s.optString("by").takeIf { it.isNotEmpty() },
-                s.optBoolean("taught"), s.optString("asked").takeIf { it.isNotEmpty() }, s.optLong("last_used_at", 0L)) }
+                s.optBoolean("taught"), s.optString("asked").takeIf { it.isNotEmpty() }, s.optLong("last_used_at", 0L), s.optBoolean("imported")) }
             o.optJSONObject("profile")?.let { p -> p.keys().forEach { k0 ->
                 val k = LEGACY_KEYS[k0] ?: k0
                 PROFILE_KEYS[k]?.invoke(p.optString(k0))?.let { v -> if (k !in m.profile || k == k0) m.profile[k] = v } } }
@@ -140,7 +142,7 @@ internal object VScreenMap {
         val old = m.segments.firstOrNull { it.name == name }
         m.segments.removeAll { it.name == name }
         val s = Segment(name, steps, System.currentTimeMillis(), 0, start ?: old?.start, old?.by ?: by,
-            taught || old?.taught == true || (old != null && oldLesson(pkg, old)), asked ?: old?.asked)
+            taught || old?.taught == true || (old != null && oldLesson(pkg, old)), asked ?: old?.asked, imported = old?.imported == true && !taught)
         m.segments += s
         while (m.segments.size > MAX_SEGMENTS) m.segments.removeAt(0)
         save(m)
@@ -195,7 +197,7 @@ internal object VScreenMap {
         val i = m.segments.indexOfFirst { it.name == name }.takeIf { it >= 0 } ?: return
         val s = m.segments[i]
         if (s.start != null) return
-        m.segments[i] = Segment(s.name, s.steps, s.at, s.uses, start, s.by, s.taught, s.asked, s.lastUsedAt)
+        m.segments[i] = Segment(s.name, s.steps, s.at, s.uses, start, s.by, s.taught, s.asked, s.lastUsedAt, s.imported)
         save(m)
     }
 

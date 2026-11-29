@@ -230,6 +230,7 @@ fun SettingsTab(bottom: Dp) {
 
         Group(tr(S.settings_records_and_diagnostics)) {
             ArrowPreference(title = tr(S.settings_event_broadcast), endActions = { Value(ApiConfig.eventTarget ?: tr(S.settings_off)) }, onClick = { eventDialog = true })
+            ArrowPreference(title = tr(S.kept_share_settings_title), summary = tr(S.kept_share_entry_summary), onClick = { nav.go(Route.KeptShare) })
             ArrowPreference(title = tr(S.records_activity_log), summary = tr(S.settings_every_command_agents_sent_with), onClick = { nav.go(Route.Log) })
             ArrowPreference(title = tr(S.records_diagnostics_and_feedback), onClick = { nav.go(Route.Diag) })
             ArrowPreference(title = tr(S.settings_help), summary = tr(S.settings_what_each_setting_does), onClick = { nav.go(Route.Help) })
