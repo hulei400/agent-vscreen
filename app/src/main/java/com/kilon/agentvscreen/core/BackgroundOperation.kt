@@ -282,17 +282,42 @@ object BackgroundOperation {
             val owner = _state.value.ownerSessionId
             // 1.4.2-beta4: never release the screen the user is holding; the hand-back starts the idle time again.
             val inTurn = owner != null && synchronized(lock) { tasks.containsKey(owner) }
-            if (TakeoverRules.mayIdle(inTurn, holds, _state.value.takeoverSessionId)) releaseScreen(tr(S.background_operation_idle_for_minutes_picture_released, IDLE_TTL_MS / 60_000))
+            // 2.0.2-beta2: on demand the screen closes soon after the turn, but not while the user is looking at this
+            // app (the full-screen page or the home preview of what the agent left): look again once they leave.
+            if (idleReleaseOnDemand && com.kilon.agentvscreen.host.AppFront.visible && display != null) {
+                idleReleaseAt = 0L
+                mainHandler.post { scheduleIdleRelease() }
+                return@Thread
+            }
+            if (TakeoverRules.mayIdle(inTurn, holds, _state.value.takeoverSessionId)) releaseScreen(
+                if (idleReleaseOnDemand) tr(S.background_operation_on_demand_screen_closed_after_turn)
+                else tr(S.background_operation_idle_for_minutes_picture_released, IDLE_TTL_MS / 60_000))
             idleReleaseAt = 0L
             // A background rule is watching this screen: keep it, look again later.
             if (holds > 0 && display != null) mainHandler.post { scheduleIdleRelease() }
         }.apply { isDaemon = true; name = "vscreen-idle-release" }.start()
     }
 
+    /** The idle release now scheduled is the short on-demand one ([idleTtlMs]). */
+    @Volatile private var idleReleaseOnDemand = false
+
+    /**
+     * 2.0.2-beta2: on demand the user wants nothing left running once the agent is done, so the idle screen (and the
+     * apps on it) closes [com.kilon.agentvscreen.host.OnDemand.SCREEN_GRACE_MS] after the turn, not [IDLE_TTL_MS]
+     * later; then the service stops by itself. Always running keeps the page for the next turn as before.
+     */
+    fun onDemand(): Boolean = appContext?.let {
+        runCatching { com.kilon.agentvscreen.host.ServiceControl.now(it) == com.kilon.agentvscreen.host.ServiceControl.State.HIDDEN }.getOrDefault(false)
+    } ?: false
+
+    fun idleTtlMs(): Long = if (onDemand()) com.kilon.agentvscreen.host.OnDemand.SCREEN_GRACE_MS else IDLE_TTL_MS
+
     private fun scheduleIdleRelease() {
         mainHandler.removeCallbacks(idleRelease)
-        idleReleaseAt = SystemClock.elapsedRealtime() + IDLE_TTL_MS
-        mainHandler.postDelayed(idleRelease, IDLE_TTL_MS)
+        val ttl = idleTtlMs()
+        idleReleaseOnDemand = ttl < IDLE_TTL_MS
+        idleReleaseAt = SystemClock.elapsedRealtime() + ttl
+        mainHandler.postDelayed(idleRelease, ttl)
     }
 
     // ── v21: idle power saving ─────────────────────────────────────────────
@@ -709,6 +734,7 @@ object BackgroundOperation {
             val held = !ManualScreen.isManual(sessionId) && TakeoverRules.survivesTurnEnd(_state.value.takeoverSessionId, sessionId)
             if (ManualScreen.isManual(sessionId) && _state.value.takeoverSessionId == sessionId) controlChange(agentAllowedAfter = true) { it.copy(takeoverSessionId = null) }
             _state.update { it.copy(operating = false, idle = true, note = if (held) tr(S.background_operation_turn_over_you_still_hold)
+                else if (onDemand()) tr(S.background_operation_on_demand_turn_over_screen_closes)
                 else tr(S.background_operation_turn_over_the_screen_is, IDLE_TTL_MS / 60_000)) }
             if (!held) {
                 scheduleIdleRelease()

@@ -383,7 +383,13 @@ internal fun VScreenOffloadHandler.releaseCmd(sid: String?): NativeOffloadResult
     PageBook.clear(s)
     Loud.clear(s)
     com.kilon.agentvscreen.api.Turns.resetTurn(s)
-    return text(tr(S.vscreen_open_commands_screen_released_connection_kept_the) + (mainCheckLines(main0)?.let { "\n${Blocks.notes}$it" } ?: ""))
+    // 2.0.2-beta2: release also ends the turn when this command returns (as done does), so nothing waits out the quiet
+    // minutes after it; on demand the service then stops by itself (host/OnDemand).
+    com.kilon.agentvscreen.api.Turns.doneAfterThis(s)
+    BackgroundOperation.setTitle(s, null)
+    val said = if (BackgroundOperation.onDemand()) tr(S.vscreen_open_commands_released_on_demand)
+        else tr(S.vscreen_open_commands_screen_released_connection_kept_the)
+    return text(said + (mainCheckLines(main0)?.let { "\n${Blocks.notes}$it" } ?: ""))
 }
 
 /** 1.1 `done`: this session's turn ends now (screen idles, page kept, another session may take it over). */
@@ -394,6 +400,8 @@ internal fun VScreenOffloadHandler.doneCmd(sid: String?): NativeOffloadResult {
     BackgroundOperation.setTitle(s, null)
     // 1.4.2-beta4: the user's takeover outlives the turn: say so instead of promising a pause that does not happen.
     if (BackgroundOperation.heldByUser(s)) return text(tr(S.vscreen_open_commands_this_turn_is_over_the))
+    // 2.0.2-beta2: on demand the screen and its apps close shortly after, then the service stops.
+    if (BackgroundOperation.onDemand()) return text(tr(S.vscreen_open_commands_done_on_demand, com.kilon.agentvscreen.host.OnDemand.SCREEN_GRACE_MS / 1000))
     return text(tr(S.vscreen_open_commands_this_turn_is_over_the_2))
 }
 

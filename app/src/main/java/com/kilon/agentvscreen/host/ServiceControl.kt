@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *  - HIDDEN (the switch off, the default way to turn it off): no service, no notification, nothing in the background.
  *    Whatever needs it wakes it ([wake]): a booked window (exact alarm), a local agent's command (the CLI's wake
  *    broadcast), and when the system refuses a background start, Shizuku starts it as the shell. Woken, it runs as a
- *    foreground service for that use and goes back to hidden by itself once nothing needs it ([shouldSleep]).
+ *    foreground service for that use and goes back to hidden by itself once nothing needs it ([shouldSleep]):
+ *    2.0.2-beta2: the screen and the apps on it close when the agent is done, then the service stops ([OnDemand]).
  *    Agents on other devices reach it only while it is awake: the built-in Tailscale node lives in the service.
  *  - BLOCKED: agents may not use the phone. Nothing wakes it; only the user turns it on.
  *
@@ -27,9 +28,6 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object ServiceControl {
     enum class State { ON, HIDDEN, BLOCKED }
-
-    /** A woken hidden service sleeps again this long after its last use. */
-    const val SLEEP_AFTER_MS = 5 * 60_000L
 
     private val _state = MutableStateFlow(State.ON)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -189,18 +187,43 @@ object ServiceControl {
     /** A booked window is due. */
     internal fun windowDue(ctx: Context): Boolean = wake(ctx, "booked window")
 
-    /** Asked every minute by the running service: a woken hidden service goes back once nothing needs it. */
-    fun shouldSleep(ctx: Context): Boolean {
-        if (now(ctx) != State.HIDDEN) return false
+    /** What keeps the woken on-demand service up right now ([OnDemand]); null: it may stop. Not on demand: null. */
+    fun keptBy(ctx: Context): OnDemand.Keep? {
+        if (now(ctx) != State.HIDDEN) return null
         val t = System.currentTimeMillis()
-        val lastUse = maxOf(wokeAt, com.kilon.agentvscreen.api.AgentLedger.snap.value.lastCallAt)
-        if (t - lastUse < SLEEP_AFTER_MS) return false
-        if (BackgroundOperation.state.value.displayId != null) return false
-        if (Wake.windowOpen(ctx, t)) return false
-        if (UserAsk.open.value.any { it.live }) return false
-        if (PublicAccess.enabled) return false
-        if (runCatching { com.kilon.agentvscreen.core.VScreenRules.running().isNotEmpty() || com.kilon.agentvscreen.cmd.Tasks.running() > 0 }.getOrDefault(false)) return false
-        return true
+        val bg = BackgroundOperation.state.value
+        val turn = com.kilon.agentvscreen.api.Turns.sessions().isNotEmpty() || BackgroundOperation.activeTurns.value.isNotEmpty()
+        return OnDemand.why(OnDemand.Facts(
+            now = t,
+            wokeAt = wokeAt,
+            lastCallAt = com.kilon.agentvscreen.api.AgentLedger.snap.value.lastCallAt,
+            screen = bg.displayId != null,
+            takeover = bg.displayId != null && bg.takeoverSessionId != null,
+            turn = turn,
+            windowOpen = Wake.windowOpen(ctx, t),
+            liveAsk = UserAsk.open.value.any { it.live },
+            publicAccess = PublicAccess.enabled,
+            watches = runCatching { com.kilon.agentvscreen.core.VScreenRules.running().isNotEmpty() }.getOrDefault(false),
+            tasks = runCatching { com.kilon.agentvscreen.cmd.Tasks.running() > 0 }.getOrDefault(false),
+        ))
+    }
+
+    /** Asked every [OnDemand.CHECK_EVERY_MS] by the running service: a woken hidden service goes back once nothing needs it. */
+    fun shouldSleep(ctx: Context): Boolean = now(ctx) == State.HIDDEN && keptBy(ctx) == null
+
+    /**
+     * The woken on-demand service went back by itself ([HostService] has stopped): the privileged screen service
+     * process goes too, as with "off", so nothing of ours is left running. The next command or booked window starts
+     * both again. Not when the user changed the mode in between, or something woke it again.
+     */
+    fun sleptOnDemand(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread({
+            runCatching { Thread.sleep(1_500) }
+            if (now(app) != State.HIDDEN || HostService.isAlive) return@Thread
+            runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.shutdown() }
+            AppLogger.info("ServiceControl", "on demand: screen service ended")
+        }, "vscreen-on-demand-sleep").apply { isDaemon = true }.start()
     }
 
     /** The home page's status line when the service is not always on: the state, then what it means. */
@@ -213,9 +236,21 @@ object ServiceControl {
 
     fun sub(ctx: Context): String? = when (now(ctx)) {
         State.ON -> null
-        State.HIDDEN -> if (HostService.isAlive) tr(S.service_control_stops_automatically_when_idle)
+        State.HIDDEN -> if (HostService.isAlive) keptText(keptBy(ctx))
             else tr(S.service_control_starts_when_an_agent_uses)
         State.BLOCKED -> if (ThermalGuard.locked) ThermalGuard.reason() else tr(S.service_control_will_not_start_automatically_use)
+    }
+
+    /** Why the woken on-demand service is still running, in the words of the home page and the notification. */
+    fun keptText(k: OnDemand.Keep?): String = when (k) {
+        OnDemand.Keep.TAKEOVER -> tr(S.service_control_kept_takeover)
+        OnDemand.Keep.ASK -> tr(S.service_control_kept_ask)
+        OnDemand.Keep.WATCH -> tr(S.service_control_kept_watch)
+        OnDemand.Keep.TASK -> tr(S.service_control_kept_task)
+        OnDemand.Keep.WINDOW -> tr(S.service_control_kept_window)
+        OnDemand.Keep.PUBLIC -> tr(S.service_control_kept_public)
+        OnDemand.Keep.SCREEN, OnDemand.Keep.TURN -> tr(S.service_control_kept_in_use)
+        OnDemand.Keep.RECENT, null -> tr(S.service_control_stops_automatically_when_idle)
     }
 
     /** The full story behind the "?" next to the status line. */
