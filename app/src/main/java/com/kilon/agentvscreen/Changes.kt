@@ -41,6 +41,11 @@ object Changes {
             versionCode = 79,
             versionName = "2.0.2-beta2",
             items = listOf(
+                Item(Kind.NEW, Audience.USER, "示教与笔记的导入导出",
+                    "示教、agent 存的脚本、笔记和习惯可以分享给其他设备、保存为文件，或从文件和其他应用分享导入；导入前显示内容和同名冲突，可选保留两份、替换或跳过。导出不含令牌、配对信息和截图。",
+                    "Import and export routines",
+                    "Share routines, agent-saved scripts, notes and habits to another device, save them to a file, or import them from a file or another app's share. Contents and name clashes are shown before importing, with keep both, replace or skip. Exports never include tokens, pairing data or screenshots.",
+                    Route.KeptShare),
                 Item(Kind.IMPROVED, Audience.BOTH, "过热保护阈值上调",
                     "过热保护各档整体上调 2°C：电池 45°C（系统热状态为中度时 42°C）起才降负载，46°C 暂停文字识别，47°C 自动停止；日常发热不再过早降级。",
                     "Higher overheat thresholds",
