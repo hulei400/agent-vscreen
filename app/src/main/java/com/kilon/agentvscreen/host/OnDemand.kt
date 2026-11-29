@@ -15,7 +15,7 @@ package com.kilon.agentvscreen.host
  * What keeps it up is said ([Keep]), on the home page and in the notification, so "running" is never unexplained. The
  * user holding the screen (takeover) always keeps it: nothing here closes a screen under the user's hand.
  */
-internal object OnDemand {
+object OnDemand {
     /** An idle screen on demand is closed this long after the turn on it ended (a follow-up command still finds it). */
     const val SCREEN_GRACE_MS = 20_000L
     /** The service sleeps this long after the last call once nothing else needs it. */
