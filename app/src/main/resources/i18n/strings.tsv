@@ -706,6 +706,44 @@ http_core_too_many_failed_verifications_try	agent	验证失败次数太多，{0}
 i18n_n_steps	ui	{0} 步	{0} steps	{0}ステップ
 i18n_one_step	ui	1 步	1 step	1ステップ
 image_policy_no_picture_attached_the_screen	agent	[没附图：画面和你上一张收到的图内容一样；要再看用 look]	[no picture attached: the screen shows the same as the last picture you got; look shows it again]
+kept_share_chooser	ui	分享示教与笔记	Share routines and notes	お手本とメモを共有
+kept_share_conflicts	ui	{0} 项与本机同名但内容不同：	{0} have the same name as one on this phone but differ:	{0} 件は端末内と同名で内容が異なります：
+kept_share_damaged	ui	文件已损坏或被修改（校验不符）	The file is damaged or was modified (checksum mismatch)	ファイルが破損しているか変更されています（チェックサム不一致）
+kept_share_done	ui	导入完成：新增 {0} 项，替换 {1} 项，跳过 {2} 项	Import complete: {0} added, {1} replaced, {2} skipped	インポート完了：追加 {0} 件、置き換え {1} 件、スキップ {2} 件
+kept_share_empty	ui	文件中没有可导入的内容	The file has nothing to import	インポートできる内容がありません
+kept_share_entry_summary	ui	分享到其他设备，或从文件导入	Share to another device, or import from a file	他のデバイスに共有、またはファイルからインポート
+kept_share_export	ui	导出	Export	エクスポート
+kept_share_failed	ui	无法读取文件	Could not read the file	ファイルを読み込めません
+kept_share_footer	ui	导出文件不含令牌、配对信息和截图，疑似密钥和联系方式会被隐去。	Exported files never include tokens, pairing data or screenshots. Anything that looks like a key or contact detail is hidden.	エクスポートしたファイルにはトークン、ペアリング情報、スクリーンショットは含まれません。キーや連絡先らしき文字列は伏せられます。
+kept_share_from	ui	来源：{0}	Source: {0}	作成元：{0}
+kept_share_from_file	ui	从文件导入	Import from file	ファイルからインポート
+kept_share_from_file_summary	ui	导入前会显示内容和冲突	Contents and conflicts are shown before importing	インポート前に内容と競合を表示します
+kept_share_hidden	ui	已隐去 {0} 处疑似密钥或联系方式	{0} items that look like keys or contact details were hidden	キーや連絡先らしき {0} 件を伏せました
+kept_share_import	ui	导入	Import	インポート
+kept_share_import_title	ui	导入 {0} 个应用的内容	Import content for {0} apps	{0} 個のアプリの内容をインポート
+kept_share_keep_both	ui	保留两份	Keep both	両方残す
+kept_share_keep_both_summary	ui	导入的项改名为“名称 (2)”	Imported ones are renamed "name (2)"	インポートしたものを「名前 (2)」に変更
+kept_share_newer	ui	文件来自更新的版本，请先更新应用	The file is from a newer version. Update the app first	新しいバージョンのファイルです。先にアプリを更新してください
+kept_share_not_a_pack	ui	不是 Agent-VScreen 导出的文件	Not a file exported by Agent-VScreen	Agent-VScreen でエクスポートしたファイルではありません
+kept_share_nothing	ui	暂无可导出的内容	Nothing to export	エクスポートできる内容はありません
+kept_share_preview_dropped	ui	{0} 项格式无效，已忽略	{0} invalid, ignored	{0} 件は形式が無効なため無視しました
+kept_share_preview_full	ui	{0} 项超出每个应用的上限，将跳过	{0} over the per-app limit, will be skipped	{0} 件はアプリごとの上限を超えるためスキップします
+kept_share_preview_new	ui	新增 {0} 项	{0} new	新規 {0} 件
+kept_share_preview_same	ui	{0} 项已存在	{0} already on this phone	{0} 件は登録済み
+kept_share_replace	ui	用导入的替换	Replace with imported	インポートしたもので置き換え
+kept_share_save_file	ui	保存为文件	Save to file	ファイルに保存
+kept_share_saved	ui	已保存	Saved	保存しました
+kept_share_settings_title	ui	示教与笔记的导入导出	Import and export routines	お手本とメモのインポート・エクスポート
+kept_share_share	ui	分享	Share	共有
+kept_share_share_all	ui	分享全部	Share all	すべて共有
+kept_share_skip	ui	跳过	Skip	スキップ
+kept_share_skip_summary	ui	保留本机的	Keep the ones on this phone	端末内のものを残す
+kept_share_source_saved	ui	导入的脚本	imported routine	インポートしたスクリプト
+kept_share_source_taught	ui	导入的示教	imported lesson	インポートしたお手本
+kept_share_summary	ui	{0} 个应用 · {1} 个示教 · {2} 条笔记和习惯	{0} apps · {1} routines · {2} notes and habits	{0} 個のアプリ · {1} 件のお手本 · {2} 件のメモと習慣
+kept_share_title	ui	导入与导出	Import and export	インポートとエクスポート
+kept_share_too_big	ui	文件过大	The file is too large	ファイルが大きすぎます
+kept_share_write_failed	ui	保存失败	Could not save	保存できませんでした
 kit_about_this	ui	说明	About this	これについて
 live_frame_loading	ui	正在加载…	Loading…	読み込み中…
 live_frame_no_app_is_running_on	ui	副屏上没有运行的应用（空闲）	No app is running on the background screen	バックグラウンド画面で実行中のアプリはありません
