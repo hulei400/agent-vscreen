@@ -368,6 +368,13 @@ internal object VScreenRemoteDisplay {
     fun soundList(): Result<List<String>> = call(VScreenDisplayService.SOUND, { it.writeInt(2) }) { r -> List(r.readInt()) { r.readString().orEmpty() } }
     fun soundScan(): Result<String> = call(VScreenDisplayService.SOUND, { it.writeInt(4) }, extraMs = 80_000L) { it.readString().orEmpty() }
 
+    /** 2.0.2-beta2 (protocol 21): put [text] on the clipboard as the shell user; true when the user's clip was saved. */
+    fun clipPut(text: String, label: String = "agent-vscreen"): Result<Boolean> =
+        call(VScreenDisplayService.CLIP, { it.writeInt(0); it.writeString(text); it.writeString(label) }) { it.readInt() != 0 }
+
+    /** Put the user's clip back after [clipPut]: "restored" | "cleared" | "kept" (the user copied something since). */
+    fun clipRestore(): Result<String> = call(VScreenDisplayService.CLIP, { it.writeInt(1) }) { it.readString().orEmpty() }
+
     /** Protocol 19: set DISPLAY_IME_POLICY_HIDE directly in the privileged service (no sh -c / app_process). */
     fun hideIme(displayId: Int): Result<Boolean> =
         call(VScreenDisplayService.HIDE_IME, { it.writeInt(displayId) }) { it.readInt() != 0 }

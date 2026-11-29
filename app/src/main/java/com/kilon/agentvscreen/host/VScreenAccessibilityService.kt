@@ -151,4 +151,23 @@ class VScreenAccessibilityService : AccessibilityService() {
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
+
+    /** 2.0.2-beta2: select the first [length] characters of [node] (all of it), so what is typed or pasted next replaces it. */
+    fun selectInNode(node: AccessibilityNodeInfo, length: Int): Boolean {
+        if (!verifyNodeForAction(node, "ACTION_SET_SELECTION")) return false
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, length)
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
+    }
+
+    /**
+     * 2.0.2-beta2: the field's own paste (the app reads the clipboard itself). Needs no key event, so it also works
+     * while the system keeps key and touch input from the screen (phone screen off).
+     */
+    fun pasteIntoNode(node: AccessibilityNodeInfo): Boolean {
+        if (!verifyNodeForAction(node, "ACTION_PASTE")) return false
+        return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+    }
 }

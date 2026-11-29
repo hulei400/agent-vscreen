@@ -2317,7 +2317,9 @@ private fun VScreenOffloadHandler.doAction(
                 val hasWritable = if (reach == InputReach.Reach.BLOCKED) {
                     com.kilon.agentvscreen.core.VScreenTyping.hasWritableNode(dd.displayId, tappedAt)
                 } else false
-                val route = InputRoute.choose(reach, InputRoute.Kind.TYPE, hasNode = hasWritable, wakeEnabled = wakeEnabled)
+                // 2.0.2-beta2: `type "…" keys` needs key events: no accessibility route for it.
+                val via = step.via ?: com.kilon.agentvscreen.core.VScreenTyping.Via.AUTO
+                val route = InputRoute.choose(reach, InputRoute.Kind.TYPE, hasNode = hasWritable && via != com.kilon.agentvscreen.core.VScreenTyping.Via.KEYS, wakeEnabled = wakeEnabled)
                 var a11yOnly = route == InputRoute.Route.A11Y
                 if (!a11yOnly) actionVia = executeWakeOrRefuse(dd, route)
 
@@ -2326,29 +2328,29 @@ private fun VScreenOffloadHandler.doAction(
                         // 1.4.0-beta13: one character at a time with a gap (code points, so an emoji is one), first as asked
                         // (replace or add), then added; each character is its own input event for the app's listeners.
                         val chars = text.codePoints().toArray().map { String(Character.toChars(it)) }
-                        var tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars[0], step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y)
+                        var tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars[0], step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y, via = via)
                         var i = 1
                         while (i < chars.size && tf.field != null && !tf.a11yFailed) {
                             if (tf.password && i == 1) { /* a password box shows nothing as you type: still one at a time */ }
                             Thread.sleep(hu?.let { (slow * (0.6 + Math.random() * 0.8)).toLong() } ?: slow)
-                            tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars[i], true, a11yOnly = onlyA11y)
+                            tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars[i], true, a11yOnly = onlyA11y, via = via)
                             i++
                         }
-                        if (i < chars.size && !tf.a11yFailed) tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars.drop(i).joinToString(""), true, a11yOnly = onlyA11y)
+                        if (i < chars.size && !tf.a11yFailed) tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, chars.drop(i).joinToString(""), true, a11yOnly = onlyA11y, via = via)
                         tf
                     }
                     hu == null || text.length > 60 ->
-                        com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, text, step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y)
+                        com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, text, step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y, via = via)
                     else -> {
                         // Human pacing: a few characters at a time; the first piece as asked (replace or add), then added. No
                         // box found, or a password box: the rest goes in at once (nothing to pace, or nothing to show).
                         val parts = hu.pieces(text)
-                        var tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts[0], step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y)
+                        var tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts[0], step.append, tappedAt, if (tappedAt != null) ctx.focusBefore else null, a11yOnly = onlyA11y, via = via)
                         var i = 1
                         while (i < parts.size && tf.field != null && !tf.a11yFailed) {
-                            if (tf.password) { tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts.drop(i).joinToString(""), true, a11yOnly = onlyA11y); break }
+                            if (tf.password) { tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts.drop(i).joinToString(""), true, a11yOnly = onlyA11y, via = via); break }
                             Thread.sleep(hu.keyGapMs())
-                            tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts[i], true, a11yOnly = onlyA11y)
+                            tf = com.kilon.agentvscreen.core.VScreenTyping.typeFact(dd.displayId, parts[i], true, a11yOnly = onlyA11y, via = via)
                             i++
                         }
                         tf
@@ -2400,8 +2402,8 @@ private fun VScreenOffloadHandler.doAction(
                         typedField = f.field
                         val qf = ScreenText.quote(f.field, maxLen = 60)
                         missCode = "TYPE_FAILED"
-                        miss = tr(S.vscreen_act_the_input_box_now_reads, where, qf)
-                        missSystem = tr(S.vscreen_act_the_input_box_readback_does, where)
+                        miss = tr(S.vscreen_act_the_input_box_now_reads, where, qf) + (f.hint?.let { tr(S.agent_guide_sep) + it } ?: "")
+                        missSystem = tr(S.vscreen_act_the_input_box_readback_does, where) + (f.hint?.let { tr(S.agent_guide_sep) + it } ?: "")
                         missExcerpts = if (f.field.isNotBlank()) listOf(f.field) else emptyList()
                         tr(S.vscreen_act_sent_characters_by_the_input_2, f.method, text.length, where, qf)
                     }
@@ -2423,6 +2425,8 @@ private fun VScreenOffloadHandler.doAction(
                 // builds. Where no text box has focus (Esc there may clear or close the box), an Esc that leaves the
                 // picture untouched is followed by Back, and the reply says so.
                 val escToBack = (k == "esc" || k == "escape") && com.kilon.agentvscreen.core.VScreenTyping.focusedFieldKey(dd.displayId) == null
+                // 2.0.2-beta2: a screen without its own focus gets it for the key (the guard gives it back after the act).
+                com.kilon.agentvscreen.core.VScreenTyping.ensureInputFocus(dd.displayId)
                 val before = if (escToBack) dd.latestFrame()?.let { VScreenPerception.small(it) } else null
                 okOr(VScreenShell.key(dd.displayId, step.text))
                 (if (before != null && pictureStill(dd, before)) {
