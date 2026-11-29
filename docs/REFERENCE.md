@@ -125,6 +125,7 @@ hold on|off：按当前 agent 保存默认是否开启 act --hold（默认 off�
 ### `done`
 
 这一轮做完了：副屏马上省电暂停、页面保留 10 分钟，别的会话可以接手（不 done 的话安静满 N 分钟自动结束，N 在 App 里设）。
+服务为按需启动时：副屏约 20 秒后关闭，上面的应用一并关闭，随后服务停止；下一条命令自动启动服务，需要重新 launch。要留给用户看的页面先 handoff out。
 
 权限范围: `operate` · 在副屏队列里执行
 
@@ -145,7 +146,7 @@ hold on|off：按当前 agent 保存默认是否开启 act --hold（默认 off�
 
 ### `release`
 
-立即释放副屏。
+立即释放副屏并关闭上面的应用，同时结束这一轮（不用再 done）。按需启动时，之后服务自动停止。
 
 权限范围: `operate` · 在副屏队列里执行
 
@@ -516,6 +517,7 @@ scope: `look`
 ### `done`
 
 this turn is finished: the screen pauses to save power at once, the page is kept 10 minutes, and other sessions can take over (without done, it ends after N quiet minutes, set in the app).
+When the service runs on demand: the screen closes in about 20 seconds together with its apps, then the service stops; the next command starts it again and you launch again. Hand a page meant for the user to the main screen with handoff out first.
 
 scope: `operate` · runs in the screen queue
 
@@ -536,7 +538,7 @@ scope: `operate` (--force needs system) · runs in the screen queue
 
 ### `release`
 
-release the screen now.
+release the screen now and close its apps; this also ends the turn (no done needed). On demand, the service then stops by itself.
 
 scope: `operate` · runs in the screen queue
 

@@ -61,6 +61,11 @@ object Changes {
                     "type can name its way in",
                     "`type \"text\" paste|keys|a11y` uses the paste, key events or accessibility; use paste when the box shows the text but the app did not take it. type now also replaces what the box holds when it goes in by keys or a paste (type+ appends). A failed input says what to try next.",
                     null),
+                Item(Kind.IMPROVED, Audience.BOTH, "按需模式用完自动关闭",
+                    "服务为按需启动时，agent 用完后约 20 秒关闭副屏和上面的应用，随后停止服务；本机 agent 发出命令或预约时间到时仍会自动启动。你接管或查看副屏时不会关闭，首页和通知会写明保持运行的原因。",
+                    "On demand shuts down when finished",
+                    "When the service runs on demand, the background screen and its apps close about 20 seconds after the agent is finished, then the service stops; a local agent's command or a booked time still starts it. Nothing closes while you control or view the screen, and the home page and notification say what keeps it running.",
+                    null),
             ),
         ),
         Release(

@@ -171,26 +171,37 @@ class HostService : Service() {
         // 1.3 beta4: woken while hidden: go back once nothing needs the service (ServiceControl.shouldSleep).
         val sleeperDog = com.kilon.agentvscreen.core.LoopWatchdog.process.registerExternal("vscreen-host-sleeper", critical = true)
         sleeperWatchdog = sleeperDog
+        // 2.0.2-beta2: asked every 10 s, not every minute: on demand the service goes as soon as the agent is done
+        // (OnDemand), and the notification says what keeps it up when something does.
         sleeper = scope.launch {
+            var lastKeep: OnDemand.Keep? = null
+            var lastPublicCheck = 0L
             try {
                 while (true) {
-                    kotlinx.coroutines.delay(60_000L)
+                    kotlinx.coroutines.delay(OnDemand.CHECK_EVERY_MS)
                     try {
                         sleeperDog.beat()
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            PublicAccess.checkIdle(applicationContext)
+                        val t = System.currentTimeMillis()
+                        if (t - lastPublicCheck >= 60_000L) {
+                            lastPublicCheck = t
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                PublicAccess.checkIdle(applicationContext)
+                            }
                         }
-                        val sleepNow = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            ServiceControl.shouldSleep(applicationContext)
+                        val keep = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            ServiceControl.keptBy(applicationContext)
                         }
+                        val sleepNow = keep == null && ServiceControl.now(applicationContext) == ServiceControl.State.HIDDEN
                         if (sleepNow) {
                             AppLogger.info("HostService", "nothing needs the service: hidden again")
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 BackgroundOperation.stopAndRelease(tr(S.host_service_done_hidden_automatically))
                             }
                             stopSelf()
+                            ServiceControl.sleptOnDemand(applicationContext)
                             break
                         }
+                        if (keep != lastKeep) { lastKeep = keep; renotify() }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -359,6 +370,13 @@ class HostService : Service() {
         super.onDestroy()
     }
 
+    /** On demand, kept up by something that lasts (a watch, public access, the user's takeover…): say what. */
+    private fun onDemandNote(): String? {
+        if (!ServiceControl.awakeOnDemand(this)) return null
+        val k = ServiceControl.keptBy(this) ?: return null
+        return if (k in setOf(OnDemand.Keep.RECENT, OnDemand.Keep.SCREEN, OnDemand.Keep.TURN)) null else ServiceControl.keptText(k)
+    }
+
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm?.getNotificationChannel(CHANNEL) == null)
@@ -377,7 +395,7 @@ class HostService : Service() {
                 ServiceControl.awakeOnDemand(this) -> tr(S.host_service_agent_vscreen_running_on_demand)
                 else -> tr(S.host_service_agent_vscreen_service_running)
             })
-            .setContentText(err ?: "$where · CLI / HTTP / MCP")
+            .setContentText(err ?: onDemandNote() ?: "$where · CLI / HTTP / MCP")
             .setContentIntent(open)
             .setOngoing(true)
         if (s.windowHidden && s.displayId != null)
