@@ -1364,7 +1364,16 @@ internal fun VScreenOffloadHandler.runSegment(
         try {
             val reachBefore = InputReach.probe(d.displayId)
             val tAct = SystemClock.elapsedRealtime()
-            val done1 = doAction(sid, d, step, ctxAct, lastTap)
+            // 2.0.2-beta3 (#48): screen off and nothing says beforehand whether touches get through: this touch is the test.
+            val touchTest = VScreenAwake.screenOff && reachBefore == InputReach.Reach.UNKNOWN && step.kind in TOUCH_TEST_KINDS
+            val touchBefore = if (touchTest) d.latestFrame()?.let { VScreenPerception.small(it) } else null
+            var done1 = try { doAction(sid, d, step, ctxAct, lastTap) } catch (t: Throwable) { touchBefore?.recycle(); throw t }
+            if (touchTest) {
+                val reached = try { done1.miss != null || done1.via != null || touchReached(d, touchBefore) } finally { touchBefore?.recycle() }
+                // Dropped: nothing happened in the app, so doing it again cannot double it. The display now probes blocked,
+                // and the second try takes the blocked route (accessibility, waking the screen, or INPUT_BLOCKED_SCREEN_OFF).
+                if (!reached) done1 = doAction(sid, d, step, ctxAct, lastTap)
+            }
             probe?.acted(step.kind, done1.typedField, done1.typedBounds, done1.typeVerified)
             val actMs = SystemClock.elapsedRealtime() - tAct
             val fact = done1.text + if (actMs >= 1_500L) tr(S.vscreen_act_the_step_itself_took, s1(actMs)) else ""
@@ -2105,6 +2114,40 @@ internal fun connectionLost(d: VScreenDisplay): String? {
     if (!d.released && st.connection == BackgroundOperation.Connection.READY) return null
     return tr(S.vscreen_act_the_background_connection_broke_the, st.connectionError ?: st.connection.name) +
         tr(S.vscreen_act_tell_the_user_once_shizuku)
+}
+
+/** Steps whose input is a touch the screen can show the effect of (keys and typing are judged by their own read-back). */
+internal val TOUCH_TEST_KINDS = setOf(StepKind.TAP, StepKind.PRESS, StepKind.SWIPE, StepKind.DRAG, StepKind.SCROLL)
+
+/** How long a touch on an unproven display may take to show any change before it counts as dropped. */
+internal const val TOUCH_REACT_MS = 1_500L
+
+/**
+ * 2.0.2-beta3 (#48, HyperOS 3.0: with the phone screen off every injected touch was dropped while the display said it
+ * was interactive): after a touch on a display whose input reach is unknown, did it get to the app? False when the
+ * screen service reported the event dropped, or when not one pixel changed within [TOUCH_REACT_MS]; true when the
+ * picture changed, or when there is no picture to judge by. Either answer is remembered by [InputReach] until the
+ * phone screen comes on (a "reached" for a minute), so only the first touch after the screen goes off pays the wait.
+ */
+internal fun touchReached(d: VScreenDisplay, before: Bitmap?): Boolean {
+    if (InputReach.probe(d.displayId, force = true) == InputReach.Reach.BLOCKED) return false
+    if (before == null) return true
+    val mask = VScreenPerception.mask(d.displayId)
+    val t0 = SystemClock.elapsedRealtime()
+    var seen = d.version
+    var judged = false
+    while (true) {
+        val same = d.latestFrame()?.let { VScreenPerception.small(it) }?.let { after ->
+            try { Change.same(before, after, Change.Level.TINY, skip = mask?.rectsIn(after.width, after.height).orEmpty()) } finally { after.recycle() }
+        }
+        if (same == false) { InputReach.noteObserved(d.displayId, true, "screen"); return true }
+        if (same == true) judged = true
+        if (SystemClock.elapsedRealtime() - t0 >= TOUCH_REACT_MS) break
+        d.awaitNewFrame(seen, 100, urgent = true); seen = d.version
+    }
+    if (!judged) return true
+    InputReach.noteObserved(d.displayId, false, "screen")
+    return false
 }
 
 /** Bilingual message for `INPUT_BLOCKED_SCREEN_OFF`. */

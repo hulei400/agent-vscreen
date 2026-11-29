@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 80,
+            versionName = "2.0.2-beta3",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "熄屏时触摸是否送达改为实测判断",
+                    "有些系统在主屏熄屏后会丢掉副屏上的所有触摸，却仍报告副屏可交互。现在只有系统输入分发自己的列表才算可送达；无法确认时，熄屏后的第一次触摸会检查系统是否丢弃、画面是否有变化，被丢弃就改走无障碍或“需要时点亮”，之后的操作直接按这个结果走。点亮主屏后最多等 5 秒让副屏恢复可交互。",
+                    "Screen-off touch delivery is checked, not assumed",
+                    "Some systems drop every touch on the background screen once the phone screen is off while still reporting it interactive. Only the input dispatcher's own list now counts as reachable; when nothing can tell, the first touch after the screen goes off checks whether the system dropped it and whether anything changed, and a dropped touch switches to accessibility or Wake when needed, and later actions follow that result. After waking the phone screen, the background screen gets up to 5 seconds to become interactive.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "不带步骤的 act 不再开始回合",
+                    "`act` 不带步骤时只重新读屏，和 look 一样不开始回合、不保持亮屏。status 新增 `screen_off.input_via`，说明输入判断的依据；last_wake 和日志按读取者语言显示。",
+                    "act without steps no longer starts a turn",
+                    "`act` with no steps only reads the screen again and, like look, starts no turn and keeps no screen on. status adds `screen_off.input_via`, saying what the input verdict rests on; last_wake is worded in the reader's language and logs are in English.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 79,
             versionName = "2.0.2-beta2",
             items = listOf(

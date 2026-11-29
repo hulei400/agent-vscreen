@@ -10,6 +10,14 @@ import com.kilon.agentvscreen.host.AppLogger
  * and `POLICY_FLAG_PASS_TO_USER` from injected touch events. Separating "display powered" from "input reachable"
  * lets the action router switch to accessibility node actions or report `INPUT_BLOCKED_SCREEN_OFF` instead of
  * failing blindly with `STEP_MISSED`.
+ *
+ * 2.0.2-beta3 (#48, HyperOS 3.0): reachability is decided from evidence, strongest first. Only InputDispatcher's own
+ * list in `dumpsys input` can say "reachable" up front. The per-display power-group answer (`isInteractive`) can only
+ * say "blocked": a ROM may keep the group awake and still drop every injected touch, so a `true` there is "unknown".
+ * What actually happened to our own input fills the gap: a final event the system reports as dropped, or a touch after
+ * which the picture did not change at all, marks the display blocked; a touch the app visibly reacted to marks it
+ * reachable. What the picture showed is tested again after [OBSERVED_OK_MS]; a reported drop holds until the phone
+ * screen comes back on.
  */
 internal object InputReach {
     private const val TAG = "InputReach"
@@ -23,6 +31,19 @@ internal object InputReach {
     data class ProbeResult(val reach: Reach, val via: String)
 
     private data class CacheKey(val displayId: Int, val screenOff: Boolean)
+
+    /** What our own input showed on a display while the phone screen was off. */
+    private data class Observed(val reached: Boolean, val atMs: Long, val via: String)
+
+    /**
+     * What the picture showed (a touch that visibly reached the app, or one after which nothing changed) holds this
+     * long, then the next touch tests again: a tap on a dead spot also changes nothing. A drop the system itself
+     * reported holds until the phone screen comes on.
+     */
+    internal const val OBSERVED_OK_MS = 60_000L
+
+    private val observed = HashMap<Int, Observed>()
+    @Volatile internal var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
     private val cache = HashMap<CacheKey, ProbeResult>()
     @Volatile private var last: ProbeResult = ProbeResult(Reach.OK, "n/a")
@@ -118,11 +139,41 @@ internal object InputReach {
                 return ProbeResult(if (displayId in nonInteractive) Reach.BLOCKED else Reach.OK, "dumpsys")
             }
         }
+        // 2.0.2-beta3 (#48): the power group asleep means input cannot get through; awake proves nothing.
         val interactive = runCatching { interactiveProbe(displayId) }.getOrNull()
-        if (interactive != null) {
-            return ProbeResult(if (interactive) Reach.OK else Reach.BLOCKED, "isInteractive")
+        if (interactive == false) return ProbeResult(Reach.BLOCKED, "isInteractive")
+        observedFor(displayId)?.let { o -> return ProbeResult(if (o.reached) Reach.OK else Reach.BLOCKED, o.via) }
+        return ProbeResult(Reach.UNKNOWN, if (interactive == true) "isInteractive" else if (dump != null && dump.exitCode == 0) "dumpsys" else "n/a")
+    }
+
+    private fun observedFor(displayId: Int): Observed? = synchronized(cache) {
+        val o = observed[displayId] ?: return null
+        if ((o.reached || o.via != "injection") && clock() - o.atMs > OBSERVED_OK_MS) { observed.remove(displayId); return null }
+        o
+    }
+
+    /**
+     * What our own touch on [displayId] showed while the phone screen was off: [reached] = the app visibly reacted (or
+     * the system delivered it), false = the system dropped it or nothing at all changed. Ignored with the screen on.
+     */
+    fun noteObserved(displayId: Int, reached: Boolean, via: String) {
+        if (!VScreenAwake.screenOff) return
+        synchronized(cache) {
+            observed[displayId] = Observed(reached, clock(), via)
+            cache.keys.removeAll { it.displayId == displayId }
         }
-        return ProbeResult(Reach.UNKNOWN, if (dump != null && dump.exitCode == 0) "dumpsys" else "n/a")
+        AppLogger.info(TAG, "display=$displayId observed ${if (reached) "reached" else "dropped"} via=$via")
+    }
+
+    /** The screen service's report on the final event of a gesture: dropped = the system refused to deliver it. */
+    fun noteInjection(displayId: Int, dropped: Boolean) {
+        if (dropped) noteObserved(displayId, false, "injection")
+    }
+
+    /** The phone screen came on: what was learned while it was off no longer holds. */
+    fun forgetObserved() = synchronized(cache) {
+        observed.clear()
+        cache.clear()
     }
 
     /** Invalidate cached results for [displayId], or all displays when null. */
@@ -150,6 +201,8 @@ internal object InputReach {
 
     internal fun resetForTest() {
         invalidate()
+        synchronized(cache) { observed.clear() }
+        clock = { android.os.SystemClock.elapsedRealtime() }
         last = ProbeResult(Reach.OK, "n/a")
         interactiveProbe = { id -> VScreenRemoteDisplay.isDisplayInteractive(id) }
         dumpsysRunner = { VScreenShell.run(arrayOf("dumpsys", "input"), 4_000L) }

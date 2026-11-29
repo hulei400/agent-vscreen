@@ -152,11 +152,15 @@ class V201IssuesTest {
             val blocked = InputReach.probeDirect(37)
             assertEquals(InputReach.Reach.BLOCKED, blocked.reach)
             assertEquals("dumpsys", blocked.via)
-            // A dump without the line falls back to the power-group answer.
+            // A dump without the line: an awake power group proves nothing (2.0.2-beta3, #48 HyperOS), so unknown.
             InputReach.dumpsysRunner = { com.kilon.agentvscreen.host.ShizukuManager.ProcessResult(0, "INPUT MANAGER (dumpsys input)\n", "") }
             val fallback = InputReach.probeDirect(37)
-            assertEquals(InputReach.Reach.OK, fallback.reach)
+            assertEquals(InputReach.Reach.UNKNOWN, fallback.reach)
             assertEquals("isInteractive", fallback.via)
+            // ... while an asleep one is a real "blocked".
+            InputReach.interactiveProbe = { false }
+            assertEquals(InputReach.Reach.BLOCKED, InputReach.probeDirect(37).reach)
+            InputReach.interactiveProbe = { true }
             // Neither source readable: unknown.
             InputReach.dumpsysRunner = { null }
             InputReach.interactiveProbe = { null }
@@ -185,6 +189,10 @@ class V201IssuesTest {
             listOf("sound"),
             listOf("sound", "list"),
             listOf("look"),
+            // 2.0.2-beta3 (#48): act with no steps only reads the screen again.
+            listOf("act"),
+            listOf("act", "--full"),
+            listOf("act", "--compact", ""),
             listOf("look", "0,0,100,100"),
             listOf("zoom", "0,0,100,100"),
             listOf("frames"),
@@ -205,8 +213,10 @@ class V201IssuesTest {
         // Work or mutating commands that must start/extend a turn
         val workCases = listOf(
             listOf("launch", "com.android.settings"),
-            listOf("act"),
             listOf("act", "tap 设置"),
+            listOf("act", "--stop", "text:done"),
+            listOf("act", "--watch", "5000"),
+            listOf("act", "--hold"),
             listOf("collect", "--pages", "2"),
             listOf("tasks"),
             listOf("handoff", "out"),

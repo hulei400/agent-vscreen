@@ -260,7 +260,12 @@ internal object VScreenRemoteDisplay {
         call(VScreenDisplayService.INJECT_DRAG, {
             it.writeInt(displayId); it.writeInt(x1); it.writeInt(y1); it.writeInt(x2); it.writeInt(y2)
             it.writeInt(durationMs); it.writeInt(holdMs); it.writeLong(epoch)
-        }, extraMs = (durationMs.coerceAtLeast(0) + holdMs.coerceAtLeast(0)).toLong()) { it.readInt() != 0 }
+        }, extraMs = (durationMs.coerceAtLeast(0) + holdMs.coerceAtLeast(0)).toLong()) {
+            val injected = it.readInt() != 0
+            // 2.0.2-beta3: the service says when the system dropped the final event (older services send nothing).
+            if (it.dataAvail() >= 4) InputReach.noteInjection(displayId, dropped = it.readInt() != 0)
+            injected
+        }
 
     /** (rotation, logicalWidth, logicalHeight) as the system sees [displayId]. */
     fun rotation(displayId: Int): Result<Triple<Int, Int, Int>> =

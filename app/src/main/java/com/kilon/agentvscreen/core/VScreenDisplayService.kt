@@ -40,7 +40,8 @@ import android.view.Surface
  *   RELEASE  in: displayId                                 out: status
  *   PING     out: status, uid
  *   INJECT_KEY   in: displayId, keyCode, longPress(0/1)            out: status, injected(0/1)
- *   INJECT_DRAG  in: displayId, x1, y1, x2, y2, durationMs, holdMs  out: status, injected(0/1)
+ *   INJECT_DRAG  in: displayId, x1, y1, x2, y2, durationMs, holdMs  out: status, injected(0/1), [dropped(0/1)]
+ *                (2.0.2-beta3: dropped = the system answered the final event with "not delivered"; older services omit it)
  *                (x1,y1)==(x2,y2) is a tap / long press of holdMs)
  *   REMOVE_TASK  in: taskId, expectedDisplayId                    out: status, removed(0/1)
  *                (v27: refused unless the system says the task is on expectedDisplayId)
@@ -486,7 +487,8 @@ class VScreenDisplayService : Binder {
                     val x1 = data.readInt(); val y1 = data.readInt(); val x2 = data.readInt(); val y2 = data.readInt()
                     val dur = data.readInt(); val hold = data.readInt()
                     val epoch = epochOf(data)
-                    out.writeInt(0); out.writeInt(if (injectDrag(id, x1, y1, x2, y2, dur, hold, epoch)) 1 else 0)
+                    val r = injectDrag(id, x1, y1, x2, y2, dur, hold, epoch)
+                    out.writeInt(0); out.writeInt(if (r.ok) 1 else 0); out.writeInt(if (r.dropped) 1 else 0)
                 }
                 FENCE -> {
                     // 1.4.2-beta6 (protocol 15): a change of control. Returns once the agent's input in flight has ended.
@@ -1112,9 +1114,13 @@ class VScreenDisplayService : Binder {
      * flinging on. Same start and end = tap (or long press with a long hold).
      * 1.2: [holdMs] < 0 = a swipe: even speed, no hold, the finger lifts while moving (lists fling).
      */
-    private fun injectDrag(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int, epoch: Long): Boolean = synchronized(fence.lock(displayId)) {
-        if (!fence.admits(displayId, epoch)) return@synchronized false
-        if (!mayInject(displayId)) return@synchronized false
+    /** [dropped]: the system took the final event but would not deliver it (no window could get it, or its policy refused). */
+    private class DragResult(val ok: Boolean, val dropped: Boolean = false)
+
+    private fun injectDrag(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int, epoch: Long): DragResult = synchronized(fence.lock(displayId)) {
+        if (!fence.admits(displayId, epoch)) return@synchronized DragResult(false)
+        if (!mayInject(displayId)) return@synchronized DragResult(false)
+        var dropped = false
         val downTime = SystemClock.uptimeMillis()
         var ok = true
         // 1.4.2-beta6: fenced out mid-gesture (takeover, Stop): no more events, and the finger is cancelled, not lifted.
@@ -1158,12 +1164,16 @@ class VScreenDisplayService : Binder {
             if (!fenced) live()
             val end = motion(downTime, if (fenced) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, lastX, lastY,
                 if (fenced) MOTION_FLAG_CANCELED else 0)
-            val sent = runCatching { inject(end, displayId, 1) }.getOrDefault(false) ||
+            // WAIT_FOR_RESULT answers false when InputDispatcher dropped the event (2.0.2-beta3, #48: on some ROMs the
+            // screen-off policy drops every injected touch on every display). The async retry still ends the finger.
+            val waited = runCatching { inject(end, displayId, 1) }
+            if (waited.getOrNull() == false && !fenced) dropped = true
+            val sent = waited.getOrDefault(false) ||
                 runCatching { inject(end, displayId, 0) }.getOrDefault(false)
             end.recycle()
             ok = sent && ok && !fenced
         }
-        ok
+        DragResult(ok, dropped)
     }
 
     // ── held fingers (multi-touch across calls) ──────────────────────────────
@@ -1657,7 +1667,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 21
+        const val PROTOCOL = 22
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

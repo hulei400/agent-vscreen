@@ -337,6 +337,8 @@ internal object CommandSpec {
      * screen (`look`, `zoom`, `frames`, `spots`) is passive too. Commands that act or move things (`launch`, `act`,
      * `collect`, `tasks`, `handoff`, etc.) always return false.
      */
+    private val PASSIVE_ACT_FLAGS: Set<String> = setOf("full") + OffloadOutput.OUTPUT_FLAGS
+
     internal fun isPassiveReadOnly(argv: List<String>): Boolean {
         val sub = argv.firstOrNull()?.lowercase() ?: return true
         if (sub in TRANSPORT_WORDS || sub == "--help" || sub == "-h") return true
@@ -350,6 +352,8 @@ internal object CommandSpec {
                 a1 == null || a1 == "list"
             }
             "keep", "schedule" -> argv.drop(1).none { !it.startsWith("-") }
+            // 2.0.2-beta3 (#48): `act` with no steps only reads the screen again, like look.
+            "act" -> argv.drop(1).all { a -> a.isBlank() || (a.startsWith("-") && a.trimStart('-').substringBefore('=') in PASSIVE_ACT_FLAGS) }
             else -> false
         }
     }

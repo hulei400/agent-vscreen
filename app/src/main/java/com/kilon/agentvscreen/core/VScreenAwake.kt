@@ -49,7 +49,13 @@ object VScreenAwake {
     private const val ALWAYS_UNLOCKED = 1 shl 12
 
     @Volatile var wakes = 0; private set
-    @Volatile var lastWake: String? = null; private set
+    /** The last time the keeper woke the background screen; worded when read, in the reader's language. */
+    class LastWake(val time: String, val woken: Boolean, val was: String, val phoneOff: Boolean) {
+        fun describe(): String = tr(if (woken) S.vscreen_awake_last_woken else S.vscreen_awake_last_wake_failed, time, was,
+            if (phoneOff) tr(S.vscreen_awake_last_wake_phone_off) else "")
+    }
+
+    @Volatile var lastWake: LastWake? = null; private set
     @Volatile var screenOff = false; private set
     @Volatile var screenWokeCount = 0; private set
     @Volatile private var appContext: Context? = null
@@ -79,15 +85,15 @@ object VScreenAwake {
                         screenOff = true
                         InputReach.invalidate()
                         syncScreenLock()
-                        kick(tr(S.vscreen_awake_screen_off))
+                        kick("screen off")
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         screenOff = false
-                        InputReach.invalidate()
+                        InputReach.forgetObserved()
                         releaseLock()
                         syncScreenLock()
                     }
-                    ACTION_TICK -> kick(tr(S.vscreen_awake_timer))
+                    ACTION_TICK -> kick("timer")
                 }
             }
         }
@@ -121,14 +127,14 @@ object VScreenAwake {
                         InputReach.invalidate(key.displayId)
                         lastDisplayId = key.displayId
                     }
-                    reconcile(tr(S.vscreen_awake_state_changed))
+                    reconcile("state changed")
                 }.onFailure { AppLogger.warning(TAG, "lifecycle observer: ${it.message}") }
             }
         }
     }
 
     /** Synchronize screen wake lock and keeper immediately with current state (also invoked by the reactive collector). */
-    internal fun reconcile(why: String = tr(S.vscreen_awake_state_changed)) {
+    internal fun reconcile(why: String = "state changed") {
         syncScreenLock()
         if (needed()) kick(why) else {
             releaseLock()
@@ -164,8 +170,10 @@ object VScreenAwake {
         while (ok && SystemClock.elapsedRealtime() - t0 < 2_000L && stateOf(d) != Display.STATE_ON) Thread.sleep(100)
         val on = stateOf(d) == Display.STATE_ON
         wakes++
-        lastWake = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())} " + tr(S.vscreen_awake_was, if (on) "已唤醒" else "唤醒失败", stateName(st), if (screenOff) "，主屏熄屏中" else "", if (on) "woken" else "wake failed", if (screenOff) ", phone screen off" else "")
-        AppLogger.info(TAG, "display ${d.displayId}: $lastWake")
+        val w = LastWake(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()), on, stateName(st), screenOff)
+        lastWake = w
+        // 2.0.2-beta3 (#48): logs are English; what agents read is put in their language when they read it.
+        AppLogger.info(TAG, "display ${d.displayId}: ${w.time} ${if (on) "woken" else "wake failed"} (was ${w.was}${if (screenOff) ", phone screen off" else ""})")
         if (on) { d.requestFreshFrame(); d.awaitFrameAfter(SystemClock.elapsedRealtime(), 400) }
         return if (on) tr(S.vscreen_awake_the_screen_had_gone_to, stateName(st), if (screenOff) "，手机熄屏中" else "", if (screenOff) ", phone screen off" else "") else tr(S.vscreen_awake_the_screen_is_asleep_and, stateName(st))
     }
@@ -235,7 +243,8 @@ object VScreenAwake {
     @Volatile internal var isInteractiveFn: ((Context) -> Boolean)? = null
     @Volatile internal var monoClockMs: () -> Long = { SystemClock.elapsedRealtime() }
     @Volatile internal var sleepFn: (Long) -> Unit = { Thread.sleep(it) }
-    @Volatile internal var wakeTimeoutMs: Long = 2_000L
+    /** 2.0.2-beta3 (#48): HyperOS took more than 2 s to make the display interactive again after the screen lit. */
+    @Volatile internal var wakeTimeoutMs: Long = WAKE_TIMEOUT_MS
     @Volatile internal var wakePollStepMs: Long = 100L
 
     /** Whether the screen lock should be held now under the 3-mode setting: pure, for unit tests. */
@@ -332,10 +341,13 @@ object VScreenAwake {
         try {
             val t0 = monoClockMs()
             while (true) {
-                if (checkMainInteractive()) screenOff = false
+                val mainOn = checkMainInteractive()
+                if (mainOn && screenOff) { screenOff = false; InputReach.forgetObserved() }
                 InputReach.invalidate(displayId)
-                // Always probe the target virtual display directly (never shortcut on !screenOff).
-                if (InputReach.probeDirect(displayId).reach == InputReach.Reach.OK) {
+                // Always probe the target virtual display directly (never shortcut on !screenOff). With the main screen
+                // lit, "unknown" is enough (2.0.2-beta3, #48): only a positive "blocked" from the system keeps waiting.
+                val reach = InputReach.probeDirect(displayId).reach
+                if (reach == InputReach.Reach.OK || (mainOn && reach == InputReach.Reach.UNKNOWN)) {
                     ready = true
                     break
                 }
@@ -359,6 +371,7 @@ object VScreenAwake {
     }
 
     private const val SCREEN_LOCK_MS = 2 * 60_000L
+    internal const val WAKE_TIMEOUT_MS = 5_000L
 
     /** One line for agents when a screen slept with the phone: what the user can do about it. */
     internal fun keepScreenHint(): String = if (VScreenStore.keepScreenOnEnabled) "" else
@@ -367,7 +380,7 @@ object VScreenAwake {
     /** Test-only hook to simulate main-screen off/on transitions in unit tests. */
     internal fun setScreenOffForTest(off: Boolean) {
         screenOff = off
-        InputReach.invalidate()
+        if (off) InputReach.invalidate() else InputReach.forgetObserved()
     }
 
     internal fun resetWakeForTest(ctx: Context? = null) = synchronized(this) {
@@ -383,7 +396,7 @@ object VScreenAwake {
         isInteractiveFn = null
         monoClockMs = { SystemClock.elapsedRealtime() }
         sleepFn = { Thread.sleep(it) }
-        wakeTimeoutMs = 2_000L
+        wakeTimeoutMs = WAKE_TIMEOUT_MS
         wakePollStepMs = 100L
         phoneWakeBudget.reset()
     }
@@ -391,15 +404,17 @@ object VScreenAwake {
     /** For status. */
     fun json(d: VScreenDisplay?): JSONObject {
         val mode = VScreenStore.phoneScreenMode.value
-        val inputReach = when {
-            !screenOff -> InputReach.Reach.OK.key
-            d != null -> InputReach.probe(d.displayId).key
-            else -> InputReach.Reach.UNKNOWN.key
+        val probed = when {
+            !screenOff -> InputReach.ProbeResult(InputReach.Reach.OK, "n/a")
+            d != null -> InputReach.probeResult(d.displayId)
+            else -> InputReach.ProbeResult(InputReach.Reach.UNKNOWN, "n/a")
         }
+        val inputReach = probed.reach.key
         return JSONObject()
             .put("phone_screen_off", screenOff)
             .put("display_state", d?.let { stateOf(it)?.let { s -> stateName(s) } } ?: JSONObject.NULL)
             .put("input", inputReach)
+            .put("input_via", probed.via)
             .put("own_power_group", d?.let { canWakeAlone(it) } ?: JSONObject.NULL)
             .put("runs_when_locked", d?.let { (it.flags and ALWAYS_UNLOCKED) != 0 } ?: JSONObject.NULL)
             .put(
@@ -412,7 +427,7 @@ object VScreenAwake {
             )
             .put("flags_refused", org.json.JSONArray(VScreenRemoteDisplay.rejectedFlags))
             .put("wakes", wakes)
-            .put("last_wake", lastWake ?: JSONObject.NULL)
+            .put("last_wake", lastWake?.describe() ?: JSONObject.NULL)
             .put(
                 "note",
                 when {
