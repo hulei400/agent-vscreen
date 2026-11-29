@@ -84,6 +84,8 @@ internal data class Step(
     val times: Int = 0,
     /** 2.0.0-beta4 (4.2): closed-loop modifier (`hold` / `seek`) on `press` / `drag`. */
     val loop: Loop = Loop.NONE,
+    /** 2.0.2-beta2: `type "…" paste|keys|a11y`: the way the agent asked text to go in; null = the phone chooses. */
+    val via: com.kilon.agentvscreen.core.VScreenTyping.Via? = null,
 ) {
     val isAction: Boolean get() = kind !in BLOCKS && kind !in setOf(StepKind.WAIT, StepKind.SLEEP, StepKind.USE, StepKind.CHECK)
     companion object { val BLOCKS = setOf(StepKind.TRY, StepKind.IF, StepKind.REPEAT) }
@@ -470,10 +472,19 @@ internal object Steps {
                 Regex("""^(["'“「].*["'”」])\s+slow(?:\s+(\d+)\s*ms)?$""").find(bodyRaw)?.let { m ->
                     bodyRaw = m.groupValues[1]; slowMs = (m.groupValues[2].toLongOrNull() ?: SLOW_TYPE_MS).coerceIn(30L, 1500L)
                 }
+                // 2.0.2-beta2: `type "文字" paste|keys|a11y` asks for one way in (after quoted text only, like slow):
+                // paste goes through the app's own paste (for boxes that show an accessibility write but do not take it),
+                // keys types ASCII as key events, a11y writes through accessibility only.
+                var via: com.kilon.agentvscreen.core.VScreenTyping.Via? = null
+                if (slowMs == null) Regex("""^(["'“「].*["'”」])\s+(paste|keys|a11y)$""", RegexOption.IGNORE_CASE).find(bodyRaw)?.let { m ->
+                    bodyRaw = m.groupValues[1]
+                    via = com.kilon.agentvscreen.core.VScreenTyping.Via.entries.first { it.key == m.groupValues[2].lowercase() }
+                }
                 val body = unquote(bodyRaw)
                 if (body.isEmpty()) bad(raw, tr(S.vscreen_steps_write_the_text_to_type))
                 if (slowMs != null && body.length > SLOW_TYPE_MAX) bad(raw, tr(S.vscreen_steps_typing_slowly_takes_at_most, SLOW_TYPE_MAX))
-                Step(raw, StepKind.TYPE, text = body, append = verb == "type+", until = until, untilMs = untilMs, ms = slowMs)
+                if (via == com.kilon.agentvscreen.core.VScreenTyping.Via.KEYS && body.any { it.code !in 32..126 }) bad(raw, tr(S.vscreen_steps_keys_only_ascii))
+                Step(raw, StepKind.TYPE, text = body, append = verb == "type+", until = until, untilMs = untilMs, ms = slowMs, via = via)
             }
             "key", "press-key", "按键" -> {
                 val k = args.firstOrNull()?.lowercase() ?: bad(raw, tr(S.vscreen_steps_write_a_key_name_after, KEY_NAMES))
