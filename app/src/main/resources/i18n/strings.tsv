@@ -708,6 +708,44 @@ http_core_too_many_failed_verifications_try	agent	验证失败次数太多，{0}
 i18n_n_steps	ui	{0} 步	{0} steps	{0}ステップ
 i18n_one_step	ui	1 步	1 step	1ステップ
 image_policy_no_picture_attached_the_screen	agent	[没附图：画面和你上一张收到的图内容一样；要再看用 look]	[no picture attached: the screen shows the same as the last picture you got; look shows it again]
+kept_share_chooser	ui	分享示教与笔记	Share routines and notes	お手本とメモを共有
+kept_share_conflicts	ui	{0} 项与本机同名但内容不同：	{0} have the same name as one on this phone but differ:	{0} 件は端末内と同名で内容が異なります：
+kept_share_damaged	ui	文件已损坏或被修改（校验不符）	The file is damaged or was modified (checksum mismatch)	ファイルが破損しているか変更されています（チェックサム不一致）
+kept_share_done	ui	导入完成：新增 {0} 项，替换 {1} 项，跳过 {2} 项	Import complete: {0} added, {1} replaced, {2} skipped	インポート完了：追加 {0} 件、置き換え {1} 件、スキップ {2} 件
+kept_share_empty	ui	文件中没有可导入的内容	The file has nothing to import	インポートできる内容がありません
+kept_share_entry_summary	ui	分享到其他设备，或从文件导入	Share to another device, or import from a file	他のデバイスに共有、またはファイルからインポート
+kept_share_export	ui	导出	Export	エクスポート
+kept_share_failed	ui	无法读取文件	Could not read the file	ファイルを読み込めません
+kept_share_footer	ui	导出文件不含令牌、配对信息和截图，疑似密钥和联系方式会被隐去。	Exported files never include tokens, pairing data or screenshots. Anything that looks like a key or contact detail is hidden.	エクスポートしたファイルにはトークン、ペアリング情報、スクリーンショットは含まれません。キーや連絡先らしき文字列は伏せられます。
+kept_share_from	ui	来源：{0}	Source: {0}	作成元：{0}
+kept_share_from_file	ui	从文件导入	Import from file	ファイルからインポート
+kept_share_from_file_summary	ui	导入前会显示内容和冲突	Contents and conflicts are shown before importing	インポート前に内容と競合を表示します
+kept_share_hidden	ui	已隐去 {0} 处疑似密钥或联系方式	{0} items that look like keys or contact details were hidden	キーや連絡先らしき {0} 件を伏せました
+kept_share_import	ui	导入	Import	インポート
+kept_share_import_title	ui	导入 {0} 个应用的内容	Import content for {0} apps	{0} 個のアプリの内容をインポート
+kept_share_keep_both	ui	保留两份	Keep both	両方残す
+kept_share_keep_both_summary	ui	导入的项改名为“名称 (2)”	Imported ones are renamed "name (2)"	インポートしたものを「名前 (2)」に変更
+kept_share_newer	ui	文件来自更新的版本，请先更新应用	The file is from a newer version. Update the app first	新しいバージョンのファイルです。先にアプリを更新してください
+kept_share_not_a_pack	ui	不是 Agent-VScreen 导出的文件	Not a file exported by Agent-VScreen	Agent-VScreen でエクスポートしたファイルではありません
+kept_share_nothing	ui	暂无可导出的内容	Nothing to export	エクスポートできる内容はありません
+kept_share_preview_dropped	ui	{0} 项格式无效，已忽略	{0} invalid, ignored	{0} 件は形式が無効なため無視しました
+kept_share_preview_full	ui	{0} 项超出每个应用的上限，将跳过	{0} over the per-app limit, will be skipped	{0} 件はアプリごとの上限を超えるためスキップします
+kept_share_preview_new	ui	新增 {0} 项	{0} new	新規 {0} 件
+kept_share_preview_same	ui	{0} 项已存在	{0} already on this phone	{0} 件は登録済み
+kept_share_replace	ui	用导入的替换	Replace with imported	インポートしたもので置き換え
+kept_share_save_file	ui	保存为文件	Save to file	ファイルに保存
+kept_share_saved	ui	已保存	Saved	保存しました
+kept_share_settings_title	ui	示教与笔记的导入导出	Import and export routines	お手本とメモのインポート・エクスポート
+kept_share_share	ui	分享	Share	共有
+kept_share_share_all	ui	分享全部	Share all	すべて共有
+kept_share_skip	ui	跳过	Skip	スキップ
+kept_share_skip_summary	ui	保留本机的	Keep the ones on this phone	端末内のものを残す
+kept_share_source_saved	ui	导入的脚本	imported routine	インポートしたスクリプト
+kept_share_source_taught	ui	导入的示教	imported lesson	インポートしたお手本
+kept_share_summary	ui	{0} 个应用 · {1} 个示教 · {2} 条笔记和习惯	{0} apps · {1} routines · {2} notes and habits	{0} 個のアプリ · {1} 件のお手本 · {2} 件のメモと習慣
+kept_share_title	ui	导入与导出	Import and export	インポートとエクスポート
+kept_share_too_big	ui	文件过大	The file is too large	ファイルが大きすぎます
+kept_share_write_failed	ui	保存失败	Could not save	保存できませんでした
 kit_about_this	ui	说明	About this	これについて
 live_frame_loading	ui	正在加载…	Loading…	読み込み中…
 live_frame_no_app_is_running_on	ui	副屏上没有运行的应用（空闲）	No app is running on the background screen	バックグラウンド画面で実行中のアプリはありません
@@ -1456,7 +1494,7 @@ settings_the_newest_release_on_github	ui	，GitHub 上最新的发布是 {0}	; t
 settings_the_old_token_stops_working	ui	旧令牌将立即失效，使用它的 agent 需要重新接入。	The old token stops working at once; agents using it must connect again.	古いトークンはすぐに無効になり、使っているエージェントは接続し直す必要があります。
 settings_the_system_blocks_background_screen	ui	熄屏时系统会阻止副屏触摸	The system blocks background-screen touch while the screen is off	画面オフ中はシステムがバックグラウンド画面のタッチをブロックします
 settings_thermal_protection	ui	过热保护	Thermal protection	過熱保護
-settings_thermal_protection_works_in_three	ui	为避免长时间后台任务导致手机过热，热保护分三层：⏎⏎• 降负载与暂停识别：电池升温或系统热状态升高时，自动降低副屏帧率、改用轻量文字识别，必要时暂停 OCR 与后台唤醒。⏎• 过热自动停止（默认开启）：电池达到 45.0°C 或系统热状态达到严重级别时停止后台任务并锁定。离开危险区后，电池低于 43.0°C 且热状态低于严重持续 60 秒即可在首页电源菜单手动恢复（1 小时内再次触发将收紧为低于 39.0°C 且热状态低于中度持续 180 秒）。⏎• 关闭过热自动停止：不再强制停止或锁定，进入高温区时仅发一条不阻断的高优先级提醒；降负载策略与 Android 系统自带的降频和过热关机保护仍然有效。	Thermal protection works in three layers to keep long background runs safe:⏎⏎• Load throttling: as battery temperature or system thermal status rises, frame rate drops, OCR falls back to the lighter engine, and OCR or background wakes pause when needed.⏎• Auto-stop when overheating (on by default): stops background work and latches when battery reaches 45.0°C or system thermal status reaches severe. Once out of the danger zone, holding below 43.0°C and below severe status for 60 s lets you resume manually in the Home power menu (a second trip within 1 hour tightens recovery to below 39.0°C and below moderate status for 180 s).⏎• Turning auto-stop off: disables hard stop and latch, posting a single non-blocking high-priority warning per danger-zone entry while keeping load throttling and Android's built-in thermal protection active.	長時間のバックグラウンド動作を安全に保つため、過熱保護は3段階で働きます：⏎⏎• 負荷の調整：バッテリー温度やシステムの熱状態が上がると、フレームレートを下げ、OCR を軽量エンジンに切り替え、必要に応じて OCR やバックグラウンドの起動を一時停止します。⏎• 過熱時に自動停止（既定でオン）：バッテリーが45.0°C に達するか、システムの熱状態が深刻（severe）になるとバックグラウンド作業を止めてロック状態にします。危険域を出た後、43.0°C 未満かつ深刻（severe）未満を60秒保つと、ホームの電源メニューから手動で再開できます（1時間以内に2回目の停止があると、復帰条件は39.0°C 未満かつ中程度（moderate）未満を180秒に厳しくなります）。⏎• 自動停止をオフにした場合：強制停止とロックを無効にし、危険域に入るたびに操作を妨げない高優先度の警告を1回だけ出します。負荷の調整と Android 標準の過熱保護は引き続き有効です。
+settings_thermal_protection_works_in_three	ui	为避免长时间后台任务导致手机过热，热保护分三层：⏎⏎• 降负载与暂停识别：电池升温或系统热状态升高时，自动降低副屏帧率、改用轻量文字识别，必要时暂停 OCR 与后台唤醒。⏎• 过热自动停止（默认开启）：电池达到 47.0°C 或系统热状态达到严重级别时停止后台任务并锁定。离开危险区后，电池低于 45.0°C 且热状态低于严重持续 60 秒即可在首页电源菜单手动恢复（1 小时内再次触发将收紧为低于 41.0°C 且热状态低于中度持续 180 秒）。⏎• 关闭过热自动停止：不再强制停止或锁定，进入高温区时仅发一条不阻断的高优先级提醒；降负载策略与 Android 系统自带的降频和过热关机保护仍然有效。	Thermal protection works in three layers to keep long background runs safe:⏎⏎• Load throttling: as battery temperature or system thermal status rises, frame rate drops, OCR falls back to the lighter engine, and OCR or background wakes pause when needed.⏎• Auto-stop when overheating (on by default): stops background work and latches when battery reaches 47.0°C or system thermal status reaches severe. Once out of the danger zone, holding below 45.0°C and below severe status for 60 s lets you resume manually in the Home power menu (a second trip within 1 hour tightens recovery to below 41.0°C and below moderate status for 180 s).⏎• Turning auto-stop off: disables hard stop and latch, posting a single non-blocking high-priority warning per danger-zone entry while keeping load throttling and Android's built-in thermal protection active.	長時間のバックグラウンド動作を安全に保つため、過熱保護は3段階で働きます：⏎⏎• 負荷の調整：バッテリー温度やシステムの熱状態が上がると、フレームレートを下げ、OCR を軽量エンジンに切り替え、必要に応じて OCR やバックグラウンドの起動を一時停止します。⏎• 過熱時に自動停止（既定でオン）：バッテリーが47.0°C に達するか、システムの熱状態が深刻（severe）になるとバックグラウンド作業を止めてロック状態にします。危険域を出た後、45.0°C 未満かつ深刻（severe）未満を60秒保つと、ホームの電源メニューから手動で再開できます（1時間以内に2回目の停止があると、復帰条件は41.0°C 未満かつ中程度（moderate）未満を180秒に厳しくなります）。⏎• 自動停止をオフにした場合：強制停止とロックを無効にし、危険域に入るたびに操作を妨げない高優先度の警告を1回だけ出します。負荷の調整と Android 標準の過熱保護は引き続き有効です。
 settings_thermal_status	ui	系统热状态	Thermal status	熱の状態
 settings_these_tokens_were_never_used	ui	这些令牌从未被使用过，删除后立即失效。	These tokens were never used; they stop working once removed.	これらのトークンは一度も使われていません。削除するとすぐに無効になります。
 settings_token_regenerated	ui	已重新生成令牌	Token regenerated	トークンを再生成しました

@@ -3,16 +3,16 @@ package com.kilon.agentvscreen.host
 /**
  * Battery in tenths of a degree, status uses the Android 0..6 scale. Elapsed time, never wall time.
  *
- * Three tiers:
+ * Three tiers (2.0.2-beta2 moved every threshold up by 2.0°C so routine warmth no longer throttles):
  *  - [limited]: pauses continuous background work (perception, icon detector, self-test, idle frame pump, wake keys)
- *    and downgrades on-demand OCR from heavy PP-OCRv6 to lightweight ML Kit. Enters at >= 43.0°C, or at MODERATE (2)
- *    when battery is >= 40.0°C (or temp unavailable), so mild charging warmth does not throttle; clears below 41.0°C.
- *  - [ocrPaused]: pauses all OCR (including fast ML Kit) only when genuinely near overheat (>= 44.0°C or SEVERE /
- *    locked), clearing automatically below 42.0°C once unlocked.
- *  - [locked]: two-stage hard overheat shutdown latch (>= 45.0°C or SEVERE), optional via [hardStopEnabled]:
- *      * [Phase.LOCKED_HOT]: still in danger zone (>= 45.0°C or status >= SEVERE); cannot resume.
- *      * [Phase.COOLING]: left danger zone; normal recovery requires battery < 43.0°C and status < SEVERE for 60 s.
- *        If re-triggered within 1 hour of the previous resume, recovery tightens to < 39.0°C and status < MODERATE
+ *    and downgrades on-demand OCR from heavy PP-OCRv6 to lightweight ML Kit. Enters at >= 45.0°C, or at MODERATE (2)
+ *    when battery is >= 42.0°C (or temp unavailable), so mild charging warmth does not throttle; clears below 43.0°C.
+ *  - [ocrPaused]: pauses all OCR (including fast ML Kit) only when genuinely near overheat (>= 46.0°C or SEVERE /
+ *    locked), clearing automatically below 44.0°C once unlocked.
+ *  - [locked]: two-stage hard overheat shutdown latch (>= 47.0°C or SEVERE), optional via [hardStopEnabled]:
+ *      * [Phase.LOCKED_HOT]: still in danger zone (>= 47.0°C or status >= SEVERE); cannot resume.
+ *      * [Phase.COOLING]: left danger zone; normal recovery requires battery < 45.0°C and status < SEVERE for 60 s.
+ *        If re-triggered within 1 hour of the previous resume, recovery tightens to < 41.0°C and status < MODERATE
  *        for 180 s.
  *      * [Phase.READY]: recovery criteria met; manual resume enters [limited] and clears automatically by normal rules.
  */
@@ -219,16 +219,16 @@ internal class HeatPolicy(
     companion object {
         const val MODERATE_STATUS = 2
         const val LOCK_STATUS = 3
-        const val MODERATE_MIN_TEMP = 400
-        const val MODERATE_RESUME_TEMP = 390
-        const val LIMIT_TEMP = 430
-        const val LIMIT_RESUME_TEMP = 410
-        const val OCR_PAUSE_TEMP = 440
-        const val OCR_RESUME_TEMP = 420
-        const val LOCK_TEMP = 450
-        const val COOL_UNLOCK_TEMP = 430
+        const val MODERATE_MIN_TEMP = 420
+        const val MODERATE_RESUME_TEMP = 410
+        const val LIMIT_TEMP = 450
+        const val LIMIT_RESUME_TEMP = 430
+        const val OCR_PAUSE_TEMP = 460
+        const val OCR_RESUME_TEMP = 440
+        const val LOCK_TEMP = 470
+        const val COOL_UNLOCK_TEMP = 450
         const val COOL_UNLOCK_HOLD_MS = 60_000L
-        const val STRICT_UNLOCK_TEMP = 390
+        const val STRICT_UNLOCK_TEMP = 410
         const val STRICT_UNLOCK_HOLD_MS = 180_000L
         const val RECURRENCE_WINDOW_MS = 60 * 60_000L
         // Legacy aliases kept for compatibility.

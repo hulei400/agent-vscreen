@@ -46,7 +46,7 @@ class HeatIntegrationTest {
     @Test fun systemBatteryBroadcastTripsLatchWithoutWritingUserServicePreference() {
         val app = RuntimeEnvironment.getApplication()
         Prefs.setServiceOn(app, true); ThermalGuard.init(app)
-        app.sendBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_TEMPERATURE, 451)); shadowOf(Looper.getMainLooper()).idle()
+        app.sendBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_TEMPERATURE, 471)); shadowOf(Looper.getMainLooper()).idle()
         assertTrue(ThermalGuard.locked); assertTrue(app.getSharedPreferences("thermal_safety_v1", Context.MODE_PRIVATE).getBoolean("locked", false))
         assertTrue(Prefs.serviceOn(app)); assertEquals(ServiceControl.State.BLOCKED, ServiceControl.now(app))
     }

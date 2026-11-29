@@ -316,6 +316,11 @@ internal fun LessonsList(tick: Int) {
     var query by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<String>()) }
+    // 2.0.2-beta2: import, export and share, reachable even when nothing is kept yet (to import).
+    val nav = LocalNav.current
+    top.yukonga.miuix.kmp.basic.Card(Modifier.fillMaxWidth()) {
+        top.yukonga.miuix.kmp.preference.ArrowPreference(title = tr(S.kept_share_title), summary = tr(S.kept_share_entry_summary), onClick = { nav.go(Route.KeptShare) })
+    }
     if (kept.isEmpty()) { EmptyState(androidx.compose.material.icons.Icons.Outlined.School, tr(S.automation_no_routines_yet),
         tr(S.automation_routines_you_recorded_and_routines)); return }
     val labels = remember(kept) { kept.map { it.pkg }.distinct().associateWith { pkg -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) } }
@@ -348,6 +353,9 @@ internal fun LessonsList(tick: Int) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(S.automation_selected, picked.size), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
             LinkButton(onClick = { picked = if (allOn) picked - keys else picked + keys }) { Text(if (allOn) tr(S.automation_select_none) else tr(S.automation_select_all)) }
+            LinkButton(enabled = picked.isNotEmpty(), onClick = { shareSegments(ctx, all.filter { keyOf(it.first, it.second) in picked }) }) {
+                Text(tr(S.kept_share_share), color = if (picked.isNotEmpty()) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
             LinkButton(enabled = picked.isNotEmpty(), onClick = { askDelete = all.filter { keyOf(it.first, it.second) in picked } }) {
                 Text(tr(S.automation_delete), color = if (picked.isNotEmpty()) Palette.stopped else MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
@@ -432,6 +440,7 @@ internal fun LessonsList(tick: Int) {
 
 /** Who a segment came from: the user's lesson (it has a contact sheet) for an agent, or an agent's own. */
 internal fun segmentSource(pkg: String, s: VScreenMap.Segment): String {
+    if (s.imported) return if (s.taught) tr(S.kept_share_source_taught) else tr(S.kept_share_source_saved)
     val who = s.by?.let { com.kilon.agentvscreen.api.Agents.name(it) }
     return if (VScreenMap.isTaught(pkg, s)) tr(S.automation_taught_by_you) + (who?.let { tr(S.automation_for, it) } ?: "")
     else (who?.let { tr(S.automation_saved_by, it) } ?: tr(S.automation_saved_by_an_agent))

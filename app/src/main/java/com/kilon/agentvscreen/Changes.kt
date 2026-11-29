@@ -41,6 +41,11 @@ object Changes {
             versionCode = 79,
             versionName = "2.0.2-beta2",
             items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "过热保护阈值上调",
+                    "过热保护各档整体上调 2°C：电池 45°C（系统热状态为中度时 42°C）起才降负载，46°C 暂停文字识别，47°C 自动停止；日常发热不再过早降级。",
+                    "Higher overheat thresholds",
+                    "Every overheat tier moved up 2°C: load throttling starts at 45°C battery (42°C at moderate thermal status), OCR pauses at 46°C and auto-stop trips at 47°C, so normal warmth no longer throttles early.",
+                    null),
                 Item(Kind.IMPROVED, Audience.BOTH, "按需模式用完自动关闭",
                     "服务为按需启动时，agent 用完后约 20 秒关闭副屏和上面的应用，随后停止服务；本机 agent 发出命令或预约时间到时仍会自动启动。你接管或查看副屏时不会关闭，首页和通知会写明保持运行的原因。",
                     "On demand shuts down when finished",
