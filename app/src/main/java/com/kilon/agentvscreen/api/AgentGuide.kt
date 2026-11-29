@@ -469,6 +469,7 @@ Once connected:
 
 ### 目标写法
 - `tap 文字`（画面上的字，支持 `*通配*`、`字@2` 第 2 处、`字 +dx,+dy` 旁边的图标）、`tap #3`（【现在】编号）、`tap 540 1200` 或 `tap 50% 80%`（坐标/比例）。
+- 输入：`type 文字`（中文也行）；别用自己的剪贴板或让用户切前台。
 
 ### 回复示例
 短回复（符合预期）：
@@ -496,6 +497,7 @@ Once connected:
 
 ### Target syntax
 - `tap Text` (supports `*wild*`, `Text@2` 2nd match, `Text +dx,+dy` offset), `tap #3` ([Now] number), `tap 540 1200` or `tap 50% 80%` (coords/share).
+- Typing: `tap <box>; type <text>` (any language); don't use your own clipboard or ask the user to bring an app to the front.
 
 ### Reply examples
 Short reply (as expected):

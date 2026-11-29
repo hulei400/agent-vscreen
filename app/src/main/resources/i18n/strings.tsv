@@ -1230,7 +1230,7 @@ readiness_ml_kit_crashed_during_self	ui	ML Kit 在自检时崩溃，本版本已
 readiness_ocr_is_unavailable_both_pp	ui	OCR 不可用：PP-OCRv6 与 ML Kit 在自检时均崩溃，本版本已禁用；画面上的文字仅能靠无障碍和截图识别（运行 diag 或升级应用后重试）	OCR is unavailable: both PP-OCRv6 and ML Kit crashed during self-test and are disabled for this version; text on screen relies on accessibility and screenshots only (run diag or update the app to retry)	OCR を使えません。PP-OCRv6と ML Kit の両方がセルフテスト中にクラッシュし、このバージョンでは無効です。画面の文字はユーザー補助とスクリーンショットだけに頼ります（diag を実行するかアプリを更新すると再試行します）
 readiness_pp_ocrv6_crashed_during_self	ui	PP-OCRv6 在自检时崩溃，本版本已禁用，改由 ML Kit 接手（运行 diag 或升级应用后重试）	PP-OCRv6 crashed during self-test and is disabled for this version; ML Kit took over (run diag or update the app to retry)	PP-OCRv6がセルフテスト中にクラッシュしたため、このバージョンでは無効にしました。代わりに ML Kit を使います（diag を実行するかアプリを更新すると再試行します）
 readiness_the_accessibility_service_is_not	ui	无障碍服务当前未连接（刚启动时系统可能还在绑定，几秒后会更新）：元素列表只有 OCR 文字（图标按钮没有文字、中文输入只能走剪贴板粘贴）。需要更稳时，请用户在 系统设置 › 无障碍 › 已安装的应用 › Agent-VScreen 打开。	The accessibility service is not connected (right after start the system may still be binding it; it updates in a few seconds): element lists have OCR text only (icon buttons have no text, non-ASCII typing goes through clipboard paste). For more reliability, ask the user to turn it on in Settings › Accessibility › Installed apps › Agent-VScreen.	ユーザー補助サービスが接続されていません（起動直後はシステムが接続中の場合があり、数秒で更新されます）。要素リストは OCR の文字だけです（アイコンボタンには文字がなく、ASCII 以外の入力はクリップボード貼り付けになります）。より確実にするため、設定 › ユーザー補助 › インストール済みアプリ › Agent-VScreen でオンにするようユーザーに依頼してください。
-readiness_the_screen_has_no_input	ui	副屏没有独立输入焦点（需要 Android 14+）：key back/enter 可能送不到；无效时直接 tap 页面上的返回/搜索按钮。	The screen has no input focus of its own (needs Android 14+): key back/enter may not arrive; if they do nothing, tap the page's back / search buttons.	この画面には独自の入力フォーカスがありません（Android 14以降が必要）。key back/enter が届かないことがあります。反応しなければページの戻る / 検索ボタンをタップしてください。
+readiness_the_screen_has_no_input	ui	副屏没有独立输入焦点（需要 Android 14 及以上）：按键和粘贴前会临时把焦点交给副屏，操作结束后交还主屏，主屏上打开的键盘可能短暂收起。	The screen has no input focus of its own (needs Android 14 or later): it is given the focus for keys and pastes and the main screen gets it back afterwards, so a keyboard open on the main screen may close briefly.	この画面には独自の入力フォーカスがありません（Android 14 以降が必要）。キー入力と貼り付けの間は一時的にこの画面へフォーカスを移し、操作後にメイン画面へ戻します。メイン画面で開いているキーボードが一瞬閉じることがあります。
 readiness_the_screen_service_did_not	ui	副屏服务刚才没有响应，下一条命令会自动重连，不用用户做什么	The screen service did not answer just now; the next command reconnects by itself, nothing for the user to do	画面サービスが今応答しませんでした。次のコマンドで自動的に再接続するので、ユーザーの操作は不要です
 readiness_the_screen_service_is_unavailable	ui	{0} 副屏服务不可用，只能用 App 自建副屏：系统可能把应用开到主屏。请用户在设置里重新连接后台操作。	The {0} screen service is unavailable, so only the app's own screen can be used: the system may open apps on the main screen. Ask the user to reconnect background operation in settings.	{0}画面サービスが使えないため、アプリ自身の画面しか使えません。システムがアプリをメイン画面で開く可能性があります。設定でバックグラウンド操作を再接続するようユーザーに依頼してください。
 readiness_the_service_is_not_a	ui	服务不是前台服务，后台可能被冻结；用户打开一次 App 就会补上	The service is not a foreground service and may be frozen in the background; opening the app once fixes it	サービスがフォアグラウンドサービスではないため、バックグラウンドで凍結されることがあります。アプリを一度開くと直ります
@@ -2512,7 +2512,7 @@ vscreen_screen_commands_give_sound_back_to_apps	agent	把被留下静音的应�
 vscreen_screen_commands_grant_the_battery_exemption_and	agent	用 Shizuku 加电池白名单和后台运行许可，并说明厂商后台管理里要用户手动打开的项	grant the battery exemption and background running via Shizuku, and explain what the user must allow by hand in the vendor's background management
 vscreen_screen_commands_grant_the_battery_exemption_then	agent	先加电池白名单，再把服务重新启动成前台服务；系统仍不允许时请用户打开一次 App	grant the battery exemption, then start the service again as a foreground service; if the system still refuses, ask the user to open the app once
 vscreen_screen_commands_injected_by_the_display_service	agent	副屏服务注入（触摸事件直接进副屏，不经过 shell 命令）	injected by the display service (touch events go straight to the screen, no shell command)
-vscreen_screen_commands_injected_with_displayid_input_d	agent	带 displayId 注入，失败时 input -d	injected with displayId, input -d as fallback
+vscreen_screen_commands_injected_with_displayid_input_d	agent	带 displayId 注入；副屏没有独立焦点，按键和粘贴前会把焦点交给副屏，动作结束后还给主屏	injected with displayId; the screen has no focus of its own, so it is given the focus for keys and pastes and the main screen gets it back after the action
 vscreen_screen_commands_injected_with_displayid_the_screen	agent	带 displayId 注入（副屏有独立焦点）	injected with displayId (the screen has its own focus)
 vscreen_screen_commands_is_available	agent	{0} 已可用	{0} is available
 vscreen_screen_commands_is_not_running_it_stops	agent	{0} 服务没在运行（重启手机后会停）：请用户打开 {0} 重新启动服务，再回来执行 fix not_connected。	{0} is not running (it stops after a reboot): ask the user to open {0} and start it, then run fix not_connected.
@@ -2521,7 +2521,7 @@ vscreen_screen_commands_never_turned_on_set_up	agent	没开过（App 首页一�
 vscreen_screen_commands_no_problems_found	agent	没有发现问题	no problems found
 vscreen_screen_commands_no_screen	agent	无副屏	no screen
 vscreen_screen_commands_no_shizuku_so_this_can	agent	没有 Shizuku，无法自动设置。请用户手动：{0}	No Shizuku, so this can't be set automatically. Ask the user to do it by hand: {0}
-vscreen_screen_commands_non_ascii_text_goes_through	agent	非 ASCII 文字在无障碍写不进时走剪贴板，粘贴后恢复原剪贴板；系统不让读取时清空	non-ASCII text goes through the clipboard when accessibility can't write it; the clipboard is restored after pasting, or cleared if the system won't let it be read
+vscreen_screen_commands_non_ascii_text_goes_through	agent	无障碍写入优先；写不进时 ASCII 走按键，其它文字由屏幕服务以 shell 身份写剪贴板再粘贴（与前台和亮屏无关），粘贴后恢复用户原来的剪贴板	accessibility write first; if it cannot write, ASCII goes as keys and other text is put on the clipboard by the screen service as the shell user and pasted (independent of what is in front or whether the screen is on); the user's clipboard is restored afterwards
 vscreen_screen_commands_not_connected_ocr_vision_only	agent	未连接（只用 OCR/视觉）	not connected (OCR / vision only)
 vscreen_screen_commands_opened_on_the_main_screen	agent	（已在主屏打开 {0}）	 (opened {0} on the main screen)
 vscreen_screen_commands_opening_failed	agent	（打开 {0} 失败：{1}）	 (opening {0} failed: {1})
@@ -2547,7 +2547,7 @@ vscreen_screen_commands_the_caller_s_model_looks	agent	由调用方的模型看�
 vscreen_screen_commands_the_rest_the_user_does	agent	{0}。其余请用户手动：{1}	{0}. The rest the user does by hand: {1}
 vscreen_screen_commands_the_screen_does_not_steal	agent	副屏不抢主屏焦点（STEAL_TOP_FOCUS_DISABLED），键盘只跟着用户的主屏	the screen does not steal the main screen's focus (STEAL_TOP_FOCUS_DISABLED); the keyboard stays with the user's screen
 vscreen_screen_commands_the_screen_exists_but_has	agent	副屏还在但上面没有应用：用 launch 打开	The screen exists but has no app: open one with launch
-vscreen_screen_commands_the_screen_lacking_its_own	agent	副屏没有独立输入焦点是系统限制（需要 Android 14+），无法修复；back 无效时直接点页面上的返回按钮	The screen lacking its own input focus is a system limit (needs Android 14+) and can't be fixed; if back does nothing, tap the page's back button
+vscreen_screen_commands_the_screen_lacking_its_own	agent	副屏没有独立输入焦点（需要 Android 14+）：按键和粘贴前会临时把焦点交给副屏，动作结束后还给主屏；用户正在主屏打字时键盘可能短暂收起	The screen has no input focus of its own (needs Android 14+): it is given the focus for keys and pastes and the main screen gets it back after the action; a keyboard the user has open on the main screen may close briefly
 vscreen_screen_commands_the_screen_still_holds_s	agent	副屏仍保留着 {0} 的页面：act 看一眼就能接着做，不必重新 launch	The screen still holds {0}'s page: look with act and carry on, no need to launch again
 vscreen_screen_commands_the_system_blocks_the_write	agent	系统拦截写入：要在 系统设置 › 无障碍 里手动打开	the system blocks the write: turn it on by hand in Settings › Accessibility
 vscreen_screen_commands_the_user_pressed_stop_ai	ui	用户按了“停止 AI”，只有用户能解除	The user pressed "Stop AI"; only the user can lift it	ユーザーが「AI を停止」を押しました。解除できるのはユーザーだけです
@@ -2641,6 +2641,7 @@ vscreen_steps_else_goes_right_after_if	agent	else 要紧跟在 if { … } 后面
 vscreen_steps_empty_step	agent	空步骤	empty step
 vscreen_steps_inside_a_closed_loop_gesture	agent	闭环手势里的 {0}: 条件必须带区域（如 {0}:{1} in x1,y1,x2,y2）；整屏 OCR 在按住期间太慢	{0}: inside a closed-loop gesture requires a region (e.g. {0}:{1} in x1,y1,x2,y2); full-screen OCR is too slow while holding
 vscreen_steps_join_several_with_or	agent	，多个用 or 连	, join several with or
+vscreen_steps_keys_only_ascii	agent	type "…" keys 只能输入 ASCII（键盘上的字符）；中文等文字去掉 keys，或用 paste	type "…" keys can only type ASCII (characters on a keyboard); for Chinese and other text drop keys, or use paste
 vscreen_steps_needs_coordinate_pairs_x1_y1	agent	{0} 要成对的坐标：x1 y1 x2 y2{1}（收到 {2} 个数）	{0} needs coordinate pairs: x1 y1 x2 y2{1} (got {2} numbers)
 vscreen_steps_nothing_inside	agent	{ } 里没有步骤	nothing inside { }
 vscreen_steps_nothing_may_follow_else_to	agent	else { … } 后面不能再写东西。要等结果：把 until 写在 { } 里最后一步后面，或用 ; 另起一步 wait <条件>	nothing may follow else { … }. To wait for a result: put until after the last step inside { }, or add a step ; wait <condition>
@@ -2722,10 +2723,20 @@ vscreen_teach_typed	agent	输入「{0}」	typed "{0}"
 vscreen_teach_typed_into_a_password_box	agent	在密码框里输入（原文不保存）	typed into a password box (not kept)
 vscreen_teach_up	agent	上	up
 vscreen_teach_while_showing_it_the_user	agent	用户在示教中说：「{0}」。	While showing it the user said: "{1}". 
+vscreen_typing_a11y_cannot_write_this_box	agent	没有输入：无障碍写不进这个框（type "…" a11y 只用无障碍）。去掉 a11y 让手机自己选方式，或用 type "…" paste / keys	Nothing typed: accessibility cannot write this box (type "…" a11y uses accessibility only). Drop a11y to let the phone choose, or use type "…" paste / keys
 vscreen_typing_accessibility_write	agent	无障碍写入	accessibility write
 vscreen_typing_cannot_write_the_clipboard	agent	无法写入剪贴板	Cannot write the clipboard
+vscreen_typing_clip_cleared_unreadable	agent	已清空（系统不让后台读取原内容，无法恢复）	cleared (the system does not let the background read the original, so it cannot be restored)
+vscreen_typing_clip_cleared_was_empty	agent	已清空（原来是空的）	cleared (it was empty)
+vscreen_typing_clip_kept	agent	期间用户复制了新内容，未改动	the user copied something meanwhile, left as is
+vscreen_typing_clip_not_cleaned	agent	未能清理	could not be cleaned
+vscreen_typing_clip_restored	agent	已恢复原内容	original content restored
 vscreen_typing_clipboard_paste	agent	剪贴板粘贴	clipboard paste
-vscreen_typing_clipboard_paste_clipboard	agent	clipboard paste（剪贴板：{0}）	clipboard paste (clipboard: {1})
+vscreen_typing_clipboard_paste_clipboard	agent	剪贴板粘贴（剪贴板：{0}）	clipboard paste (clipboard: {0})
+vscreen_typing_hint_a11y_write_not_shown	agent	无障碍写入后框里没有这段字：这个框不认无障碍写入，改用 type "…" paste（走应用自己的粘贴）；ASCII 也可用 type "…" keys	After the accessibility write the box does not show the text: this box ignores accessibility writes. Use type "…" paste (the app's own paste); for ASCII, type "…" keys also works
+vscreen_typing_hint_keys_not_taken	agent	按键发出后框里没有这段字：焦点可能不在这个框，先 tap 它再在同一段 act 里 type；或改用 type "…" paste	The keys went out but the box does not show the text: focus may be elsewhere; tap the box and type in the same act, or use type "…" paste
+vscreen_typing_hint_paste_no_focus	agent	粘贴没进去：副屏上的应用没拿到输入焦点，读不到剪贴板（这台手机的副屏没有独立焦点，交焦点也被系统拒绝）。在同一段 act 里先 tap 输入框再 type；仍不行看 vscreen status 的 capabilities.keys	The paste did not go in: the app on the screen did not get input focus, so it cannot read the clipboard (this phone's screen has no focus of its own, and the system refused to give it). Tap the box and type in the same act; if it still fails, check capabilities.keys in vscreen status
+vscreen_typing_hint_paste_not_taken	agent	粘贴没进去：这个框不接受粘贴（有的网页和自绘框只认按键或自己的键盘）。ASCII 用 type "…" keys；其它文字可试 type "…" slow，或用页面自己的输入方式。剪贴板由手机以系统 shell 身份写入，和谁在前台、屏幕亮不亮无关：不要改用你自己的剪贴板，也不要让用户把别的应用切到前台	The paste did not go in: this box does not take pastes (some web pages and self-drawn boxes take only keys or their own keyboard). For ASCII use type "…" keys; for other text try type "…" slow, or the page's own way of entering text. The phone writes the clipboard as the system shell, whatever is in front and whether the screen is on: do not switch to your own clipboard or ask the user to bring another app to the front
 vscreen_typing_key_injection	agent	按键注入	key injection
 vscreen_typing_nothing_typed_no_input_box	agent	没有输入：画面上没有获得焦点的输入框（这段字要走剪贴板，没有框接收时不动用户的剪贴板）。先点输入框，等【现在】里标“有焦点”再 type	Nothing typed: no input box has focus (this text would go through the clipboard, and the user's clipboard is not touched when nothing would take it). Tap the input box first and type once [Now] marks it "focused"
 vscreen_wake_cannot_read_the_time_forms	agent	看不懂时间「{0}」：{1}。写法："07:00"（每天）、"07:00,19:30"、"weekdays 08:30"、"mon,wed,fri 21:00"、"every 2h from 08:00 to 22:00"（间隔至少 {2} 分钟）；只约一次："today 10:30"、"tomorrow 07:00"、"once 10:30"、"11-15 10:30"	Cannot read the time "{0}": {1}. Forms: "07:00", "07:00,19:30", "weekdays 08:30", "mon,wed,fri 21:00", "every 2h from 08:00 to 22:00" (at least {2} minutes apart); once only: "today 10:30", "tomorrow 07:00", "once 10:30", "11-15 10:30"

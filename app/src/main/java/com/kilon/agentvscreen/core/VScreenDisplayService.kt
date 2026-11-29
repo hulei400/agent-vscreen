@@ -735,6 +735,11 @@ class VScreenDisplayService : Binder {
                     out.writeInt(0); out.writeInt(done.size); done.forEach(out::writeString)
                     out.writeInt(failed.size); failed.forEach { (t, c, why) -> out.writeInt(t); out.writeString(c); out.writeString(why) }
                 }
+                CLIP -> when (data.readInt()) {
+                    0 -> { val text = data.readString().orEmpty(); val label = data.readString() ?: "agent-vscreen"
+                        val prev = shellClip.put(text, label); out.writeInt(0); out.writeInt(if (prev) 1 else 0) }
+                    else -> { val how = shellClip.restore(); out.writeInt(0); out.writeString(how) }
+                }
             }
         } catch (t: Throwable) {
             val cause = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
@@ -746,6 +751,83 @@ class VScreenDisplayService : Binder {
     @Volatile private var lastFlags = 0
     /** 2.0.0: the flag sets [create] tried before [lastFlags] and why each was refused (one per line). */
     @Volatile private var lastRejected = ""
+
+    private val shellClip = ShellClip { targetUserId.coerceAtLeast(0) }
+
+    /**
+     * 2.0.2-beta2: IClipboard as the shell user. The hidden interface changed its arguments over the versions
+     * (callingPackage, [attributionTag], userId, [deviceId]), so every argument is filled by its type, the way the
+     * shell's own tools do. Only one paste is in flight at a time (the screen queue), so one saved clip is enough.
+     */
+    internal class ShellClip(private val userId: () -> Int) {
+        private var saved: android.content.ClipData? = null
+        private var savedRead = false
+        private var ours: String? = null
+
+        private fun service(): Any {
+            val b = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+                .invoke(null, "clipboard") as? android.os.IBinder ?: throw IllegalStateException("clipboard service not found")
+            return Class.forName("android.content.IClipboard\$Stub").getMethod("asInterface", android.os.IBinder::class.java)
+                .invoke(null, b) ?: throw IllegalStateException("clipboard interface unavailable")
+        }
+
+        /** Call [name] on IClipboard with [clip] where a ClipData goes, the calling package, the user and device 0. */
+        private fun call(name: String, clip: android.content.ClipData? = null): Any? {
+            val svc = service()
+            val methods = svc.javaClass.methods.filter { it.name == name }.sortedByDescending { it.parameterTypes.size }
+            if (methods.isEmpty()) throw IllegalStateException("IClipboard.$name not found")
+            var last: Throwable? = null
+            // The shell's package for the shell user; root's own name when this service runs as root.
+            for (pkg in listOf(SHELL_PKG, "root")) for (m in methods) {
+                var strings = 0; var ints = 0
+                val args = m.parameterTypes.map { t ->
+                    when (t) {
+                        android.content.ClipData::class.java -> clip
+                        String::class.java -> if (strings++ == 0) pkg else null
+                        Int::class.javaPrimitiveType -> if (ints++ == 0) userId() else 0
+                        Boolean::class.javaPrimitiveType -> false
+                        else -> null
+                    }
+                }.toTypedArray()
+                try { return m.invoke(svc, *args) } catch (t: Throwable) {
+                    last = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
+                }
+            }
+            throw last ?: IllegalStateException("IClipboard.$name failed")
+        }
+
+        private fun text(c: android.content.ClipData?): String? =
+            c?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+
+        /** Save the user's clip (when it can be read), then put [text]. True when the user's clip could be read. */
+        @Synchronized fun put(text: String, label: String): Boolean {
+            val prev = runCatching { call("getPrimaryClip") as android.content.ClipData? }
+            // Our own text left by an earlier paste is not the user's clip.
+            if (ours == null || text(prev.getOrNull()) != ours) { saved = prev.getOrNull(); savedRead = prev.isSuccess }
+            val clip = android.content.ClipData.newPlainText(label, text).apply {
+                description.extras = android.os.PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    // SystemUI hides its clipboard preview for a clip the shell marks so (ClipboardListener).
+                    putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true)
+                }
+            }
+            call("setPrimaryClip", clip)
+            ours = text
+            return savedRead
+        }
+
+        /** Put the user's clip back, or clear ours; leave it when the clip is no longer ours (the user copied since). */
+        @Synchronized fun restore(): String {
+            val mine = ours ?: return "kept"
+            val now = runCatching { text(call("getPrimaryClip") as android.content.ClipData?) }
+            if (now.isSuccess && now.getOrNull() != mine) { ours = null; saved = null; return "kept" }
+            val prev = saved
+            val how = if (savedRead && prev != null) { call("setPrimaryClip", prev); "restored" }
+                else { runCatching { call("clearPrimaryClip") }.getOrElse { call("setPrimaryClip", android.content.ClipData.newPlainText("", "")) }; "cleared" }
+            ours = null; saved = null; savedRead = false
+            return how
+        }
+    }
 
     private fun hideIme(displayId: Int): Boolean {
         if (Build.VERSION.SDK_INT < 31) throw IllegalStateException("needs Android 12+")
@@ -1520,6 +1602,15 @@ class VScreenDisplayService : Binder {
          * LIST_TASKS rows end with the root's window mode; MOVE_TASK takes a task out of a split parent alone.
          */
         const val NORMALIZE_WINDOWS = FIRST_CALL_TRANSACTION + 27
+        /**
+         * 2.0.2-beta2 (protocol 21): the clipboard, written and read as this service's user (shell), so pasting text
+         * does not depend on the app being in front (some systems refuse background apps the clipboard) and the
+         * user's own clip can be put back (the shell may read it; a background app may not).
+         * op 0 PUT in text, label  out: status, previousRead(0/1)   (saves the user's clip, then puts ours, marked
+         *      sensitive and with the system's clipboard preview suppressed)
+         * op 1 RESTORE              out: status, how ("restored" | "cleared" | "kept": the clip is no longer ours)
+         */
+        const val CLIP = FIRST_CALL_TRANSACTION + 28
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
         /**
          * 2.0.0-beta12 (test on HONOR: `key back`, `esc` did nothing on the screen while enter/del worked): BACK went in
@@ -1550,7 +1641,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = NORMALIZE_WINDOWS
+        const val LAST_CALL = CLIP
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** "allow" / "ignore" / "default" … as `appops get` says it, or null when it cannot be read. */
@@ -1566,7 +1657,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 20
+        const val PROTOCOL = 21
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
