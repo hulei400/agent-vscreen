@@ -48,7 +48,7 @@ internal object ThermalGuard {
     @Volatile private var headroomAt = 0L
     @Volatile private var headroomCache: Float? = null
     @Volatile private var ticker: android.os.Handler? = null
-    private val _mode = MutableStateFlow(HeatPolicy.Mode.STANDARD)
+    private val _mode = MutableStateFlow(HeatPolicy.DEFAULT_MODE)
     val mode: StateFlow<HeatPolicy.Mode> = _mode.asStateFlow()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -84,7 +84,7 @@ internal object ThermalGuard {
 
     private fun readMode(p: android.content.SharedPreferences): HeatPolicy.Mode =
         HeatPolicy.Mode.of(p.getString(K_MODE, null))
-            ?: if (p.getBoolean(K_HARD_STOP_ENABLED, true)) HeatPolicy.Mode.STANDARD else HeatPolicy.Mode.OFF
+            ?: if (p.getBoolean(K_HARD_STOP_ENABLED, true)) HeatPolicy.DEFAULT_MODE else HeatPolicy.Mode.OFF
 
     fun init(ctx: Context) {
         val app = ctx.applicationContext
@@ -217,8 +217,8 @@ internal object ThermalGuard {
         }
     }
 
-    /** Legacy switch (tests, older callers): on = standard, off = no app-side protection. */
-    fun setHardStopEnabled(enabled: Boolean) = setMode(if (enabled) HeatPolicy.Mode.STANDARD else HeatPolicy.Mode.OFF)
+    /** Legacy switch (tests, older callers): on = default mode, off = no app-side protection. */
+    fun setHardStopEnabled(enabled: Boolean) = setMode(if (enabled) HeatPolicy.DEFAULT_MODE else HeatPolicy.Mode.OFF)
 
     internal fun modeName(m: HeatPolicy.Mode): String = when (m) {
         HeatPolicy.Mode.STANDARD -> tr(S.thermal_mode_standard)

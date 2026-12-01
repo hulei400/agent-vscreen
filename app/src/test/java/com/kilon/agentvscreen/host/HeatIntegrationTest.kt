@@ -41,7 +41,7 @@ class HeatIntegrationTest {
             val th = e.data?.optJSONObject("thermal")
             assertNotNull("THERMAL_STOP must carry structured thermal payload", th)
             assertTrue(th!!.getBoolean("hard_stop_enabled"))
-            assertEquals("standard", th.getString("mode"))
+            assertEquals("relaxed", th.getString("mode"))
         }
         assertEquals(0, VScreenRules.restore()); assertFalse(HostService.isAlive)
 
@@ -50,7 +50,7 @@ class HeatIntegrationTest {
         assertFalse(ThermalGuard.locked)
         assertFalse(prefs.getBoolean("locked", true))
         assertEquals("off", prefs.getString("heat_mode", null))
-        ThermalGuard.setMode(HeatPolicy.Mode.STANDARD)
+        ThermalGuard.setMode(HeatPolicy.DEFAULT_MODE)
         battery(app, 300)
     }
 
@@ -71,7 +71,8 @@ class HeatIntegrationTest {
             .putBoolean("heat_stop_enabled", false).commit()
         ThermalGuard.init(app)
         assertEquals(HeatPolicy.Mode.OFF, ThermalGuard.mode.value)
-        ThermalGuard.setMode(HeatPolicy.Mode.STANDARD)
+        ThermalGuard.setMode(HeatPolicy.DEFAULT_MODE)
+        assertEquals(HeatPolicy.Mode.RELAXED, ThermalGuard.mode.value)
     }
 
     @Test fun oneHotBatteryBroadcastNoLongerTrips() {
@@ -83,7 +84,7 @@ class HeatIntegrationTest {
         assertFalse(ThermalGuard.locked); assertFalse(ThermalGuard.limited)
         assertTrue(Prefs.serviceOn(app))
         // An extreme reading still stops at once, without touching the user's service preference.
-        battery(app, 560)
+        battery(app, 590)
         assertTrue(ThermalGuard.locked)
         assertTrue(app.getSharedPreferences("thermal_safety_v1", Context.MODE_PRIVATE).getBoolean("locked", false))
         assertTrue(Prefs.serviceOn(app)); assertEquals(ServiceControl.State.BLOCKED, ServiceControl.now(app))

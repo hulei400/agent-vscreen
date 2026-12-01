@@ -20,7 +20,7 @@ import kotlin.math.exp
  *  - Leaving a tier needs a margin below the entry point held for a while (no flapping).
  *  - The hard stop recovers by itself once cool for [COOL_UNLOCK_HOLD_MS] (stricter after a recent re-trip); the
  *    user may resume earlier from the power menu once the readings are cool.
- *  - Three user-selectable [Mode]s: STANDARD (default), RELAXED, OFF (no app-side throttling or stop; one warning
+ *  - Three user-selectable [Mode]s: RELAXED (default), STANDARD, OFF (no app-side throttling or stop; one warning
  *    notification when STANDARD would have stopped).
  *
  * Tiers, from mild to severe:
@@ -30,15 +30,15 @@ import kotlin.math.exp
  */
 internal class HeatPolicy(
     initiallyLocked: Boolean,
-    mode: Mode = Mode.STANDARD,
+    mode: Mode = DEFAULT_MODE,
     private var lastResumedAt: Long? = null,
     initiallyStrictUnlock: Boolean = false,
     /** Time the phone has already been out of the danger zone before this instance existed (persisted lock). */
     cooledCreditMs: Long = 0L,
 ) {
     enum class Mode(val key: String) {
-        STANDARD("standard"),
         RELAXED("relaxed"),
+        STANDARD("standard"),
         OFF("off");
 
         companion object {
@@ -86,7 +86,7 @@ internal class HeatPolicy(
         val unlockMaxStatusExclusive: Int,
         val holdMs: Long,
         val retryAfterS: Int?,
-        val mode: Mode = Mode.STANDARD,
+        val mode: Mode = DEFAULT_MODE,
         val headroom: Float? = null,
     )
 
@@ -300,9 +300,9 @@ internal class HeatPolicy(
         return ToggleResult(unlocked = ev == Event.RECOVERED, tripped = ev == Event.TRIPPED)
     }
 
-    /** Legacy switch: on = STANDARD, off = OFF. */
+    /** Legacy switch: on = default mode, off = OFF. */
     @Synchronized fun setHardStopEnabled(enabled: Boolean, now: Long): ToggleResult =
-        setMode(if (enabled) Mode.STANDARD else Mode.OFF, now)
+        setMode(if (enabled) DEFAULT_MODE else Mode.OFF, now)
 
     /** Deliberate resume by the user: allowed as soon as the readings are cool, without waiting for the hold. */
     @Synchronized fun resume(now: Long): Boolean {
@@ -367,7 +367,10 @@ internal class HeatPolicy(
         const val EMERGENCY_STATUS = 5
         const val SHUTDOWN_STATUS = 6
 
-        /** Default: throttle on the system's own SEVERE point, stop only on CRITICAL or a genuinely hot battery. */
+        /** Default for new installs and for the legacy "auto-stop on" setting. */
+        val DEFAULT_MODE = Mode.RELAXED
+
+        /** Stricter: throttle on the system's own SEVERE point, stop only on CRITICAL or a genuinely hot battery. */
         val STANDARD = Profile(
             limitStatus = SEVERE_STATUS, limitHeadroom = 1.0f, limitTemp = 470, limitDwellMs = 30_000L,
             ocrStatus = CRITICAL_STATUS, ocrTemp = 500, ocrDwellMs = 30_000L,
@@ -375,7 +378,7 @@ internal class HeatPolicy(
             instantStatus = EMERGENCY_STATUS, instantTemp = 550,
         )
 
-        /** For phones whose ROM reports high thermal states early: act only near the platform's own limits. */
+        /** Default: act only near the platform's own limits (many ROMs report high thermal states early). */
         val RELAXED = Profile(
             limitStatus = CRITICAL_STATUS, limitHeadroom = null, limitTemp = 500, limitDwellMs = 60_000L,
             ocrStatus = CRITICAL_STATUS, ocrTemp = 520, ocrDwellMs = 60_000L,

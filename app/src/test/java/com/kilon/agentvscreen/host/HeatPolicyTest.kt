@@ -22,14 +22,14 @@ class HeatPolicyTest {
     }
 
     @Test fun ordinaryWarmthNeverThrottles() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         // A warm, charging phone: battery mid-40s with the ROM reporting MODERATE, for ten minutes.
         assertEquals(Event.NONE, hold(p, 455, 2, 0, 600 * s))
         assertFalse(p.limited); assertFalse(p.ocrPaused); assertFalse(p.locked)
     }
 
     @Test fun singleSpikesDoNothing() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         hold(p, 380, 0, 0, 60 * s)
         // One SEVERE callback, one CRITICAL callback and one 53°C battery reading, each followed by normal readings.
         p.observe(380, 3, 61 * s); p.observe(380, 0, 65 * s)
@@ -40,7 +40,7 @@ class HeatPolicyTest {
     }
 
     @Test fun severeStatusThrottlesOnlyAfterDwellAndClearsWithHysteresis() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         p.observe(400, 3, 0)
         p.observe(400, 3, 20 * s); assertFalse(p.limited)
         p.observe(400, 3, 30 * s); assertTrue(p.limited); assertFalse(p.ocrPaused); assertFalse(p.locked)
@@ -53,14 +53,14 @@ class HeatPolicyTest {
     }
 
     @Test fun headroomAloneCanThrottleButNeverStop() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         hold(p, 400, 1, 0, 600 * s, headroom = 1.2f)
         assertTrue(p.limited); assertFalse(p.ocrPaused); assertFalse(p.locked)
         assertEquals(1.2f, p.snapshot(600 * s).headroom!!, 0.01f)
     }
 
     @Test fun criticalStatusStopsAfterSixtySecondsAndRecoversByItself() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         hold(p, 420, 1, 0, 30 * s)
         assertEquals(Event.NONE, p.observe(420, 4, 40 * s))
         assertTrue(p.observe(420, 4, 70 * s) == Event.NONE); assertTrue(p.ocrPaused); assertFalse(p.locked)
@@ -76,7 +76,7 @@ class HeatPolicyTest {
     }
 
     @Test fun hotBatteryStopsOnlyWhenSustainedAndRecoveryIsStrictAfterRepeat() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         hold(p, 400, 0, 0, 30 * s)
         // 53°C, sustained: the smoothed value has to cross 52°C and then hold for 60 s.
         val ev = hold(p, 530, 0, 40 * s, 400 * s)
@@ -93,10 +93,19 @@ class HeatPolicyTest {
     }
 
     @Test fun extremeReadingsStopImmediately() {
-        val a = HeatPolicy(false)
+        val a = HeatPolicy(false, mode = Mode.STANDARD)
         assertEquals(Event.TRIPPED, a.observe(400, 5, 0)); assertTrue(a.locked)
-        val b = HeatPolicy(false)
+        val b = HeatPolicy(false, mode = Mode.STANDARD)
         assertEquals(Event.TRIPPED, b.observe(555, 0, 0)); assertTrue(b.locked)
+    }
+
+    @Test fun defaultIsRelaxedAndIgnoresSevere() {
+        val p = HeatPolicy(false)
+        assertEquals(Mode.RELAXED, p.mode)
+        hold(p, 480, 3, 0, 900 * s, headroom = 1.3f)
+        assertFalse(p.limited); assertFalse(p.locked)
+        // 56°C for 20 s is not yet a stop in relaxed mode (needs 60 s at 55°C, or 58°C at once).
+        hold(p, 560, 0, 910 * s, 930 * s); assertFalse(p.locked)
     }
 
     @Test fun relaxedModeToleratesCriticalBriefly() {
@@ -119,7 +128,7 @@ class HeatPolicyTest {
     }
 
     @Test fun switchingOffUnlocksAndBackOnStartsClean() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         assertEquals(Event.TRIPPED, p.observe(400, 5, 0))
         val off = p.setMode(Mode.OFF, 1 * s)
         assertTrue(off.unlocked); assertFalse(p.locked); assertFalse(p.limited)
@@ -131,21 +140,21 @@ class HeatPolicyTest {
 
     @Test fun persistedLockClearsAtOnceWhenCoolLongEnough() {
         // An old process tripped, the phone has been cool for 10 minutes since: first cool reading recovers.
-        val p = HeatPolicy(initiallyLocked = true, cooledCreditMs = 600 * s)
+        val p = HeatPolicy(initiallyLocked = true, mode = Mode.STANDARD, cooledCreditMs = 600 * s)
         assertTrue(p.locked)
         assertEquals(Event.RECOVERED, p.observe(380, 0, 0)); assertFalse(p.locked)
         // Without credit it still recovers by itself, after the hold.
-        val q = HeatPolicy(initiallyLocked = true)
+        val q = HeatPolicy(initiallyLocked = true, mode = Mode.STANDARD)
         q.observe(380, 0, 0); assertTrue(q.locked)
         assertEquals(Event.RECOVERED, q.observe(380, 0, 60 * s))
         // Credit never helps while the phone is still hot.
-        val r = HeatPolicy(initiallyLocked = true, cooledCreditMs = 600 * s)
+        val r = HeatPolicy(initiallyLocked = true, mode = Mode.STANDARD, cooledCreditMs = 600 * s)
         r.observe(400, 4, 0); assertTrue(r.locked)
         r.observe(380, 0, 10 * s); assertTrue(r.locked)
     }
 
     @Test fun manualResumeWorksAsSoonAsCool() {
-        val p = HeatPolicy(false)
+        val p = HeatPolicy(false, mode = Mode.STANDARD)
         p.observe(400, 5, 0); assertTrue(p.locked)
         assertFalse(p.resume(1 * s))
         p.observe(400, 1, 2 * s)

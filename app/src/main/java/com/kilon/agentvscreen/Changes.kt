@@ -42,9 +42,9 @@ object Changes {
             versionName = "2.0.3-beta1",
             items = listOf(
                 Item(Kind.IMPROVED, Audience.BOTH, "过热保护不再一发热就停",
-                    "过热保护改为以系统自己的热状态和热余量为主，电池温度只作兜底，而且都要持续一段时间才生效，手机只是发热不会再被判过热。默认只在系统报“危急”或电池持续 52°C 以上时才停止任务，冷却后自动恢复，不用手动操作；旧版本留下的过热锁定在冷却后打开即解除。设置 › 过热保护可选标准、宽松或关闭。",
+                    "过热保护改为以系统自己的热状态和热余量为主，电池温度只作兜底，而且都要持续一段时间才生效，手机只是发热不会再被判过热。默认（宽松）只在系统报“紧急”或电池持续 55°C 以上时才停止任务，冷却后自动恢复，不用手动操作；旧版本留下的过热锁定在冷却后打开即解除。设置 › 过热保护可选宽松（默认）、标准或关闭。",
                     "Thermal protection no longer stops on ordinary warmth",
-                    "Thermal protection now follows the system's own thermal status and headroom, with battery temperature only as a safety net, and every condition has to last a while, so a phone that is just warm is no longer treated as overheating. By default work stops only at critical system status or a battery held at 52°C or above, and resumes by itself after cooling; a lock left by an older version clears on open once the phone is cool. Settings › Thermal protection offers Standard, Relaxed or Off.",
+                    "Thermal protection now follows the system's own thermal status and headroom, with battery temperature only as a safety net, and every condition has to last a while, so a phone that is just warm is no longer treated as overheating. By default (Relaxed) work stops only at emergency system status or a battery held at 55°C or above, and resumes by itself after cooling; a lock left by an older version clears on open once the phone is cool. Settings › Thermal protection offers Relaxed (default), Standard or Off.",
                     Route.Thermal),
             ),
         ),
