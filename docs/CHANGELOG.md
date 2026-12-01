@@ -2,6 +2,18 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.2 (versionCode 81)
+
+Stable release covering 2.0.2-beta1 to beta3 (code 78–80); code unchanged from beta3.
+
+- **Handed-back apps return to full screen**: apps opened in a small window, split screen or picture-in-picture during a takeover are restored to full screen when they come back to the background screen; handing back from split screen moves only that app; an app moved to the phone screen from the full-screen page counts as yours; orientation syncs right after hand-back (beta1, #73).
+- **Import and export**: routines, agent scripts, notes and habits can be shared to other devices, saved as files, or imported from files and other apps, with a preview and name-conflict choices before import (beta2, #76, #78).
+- **On demand closes when done**: about 20 s after the agent finishes, the background screen and its apps close, then the service stops; takeover or viewing keeps it up, and Home and the notification say why; `release` also ends the turn (beta2, #77).
+- **More reliable text input**: the screen service writes the clipboard as shell and pastes, so input works without the app in front, in web fields and with the screen off; screens without their own focus (below Android 14) get focus for keys and paste; `type "text" paste|keys|a11y` picks the method, `type+` appends (beta2, #79).
+- **Overheat thresholds up 2 °C**: reduce load from 45 °C, pause OCR at 46 °C, auto stop at 47 °C (beta2, #75).
+- **Screen-off touch delivery is checked, not assumed**: on systems that drop background-screen touches with the phone screen off (e.g. HyperOS 3.0), the first touch checks whether it was dropped and switches to accessibility or Wake when needed; Wake waits up to 5 s for the screen to become interactive; `act` without steps starts no turn; `status` adds `screen_off.input_via` (beta3, #80, issue #48).
+- Japanese README (beta1).
+
 ## 2.0.1 (versionCode 77)
 
 - **Stable release**: the 2.0.1-beta1 and 2.0.1-beta2 changes below, unchanged.
