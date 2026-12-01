@@ -335,8 +335,8 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
   - 当系统在熄屏时拦截副屏触摸（`"blocked"`）时：按文字或 `#编号` 定位且存在对应无障碍节点的点击、长按、滚动和文字输入会自动切换为无障碍节点动作，并在步骤回执及 `steps[].via` 中标注 `via=a11y`；纯坐标点按、偏移点击、滑动、拖拽、按键与闭环手势在设置为“需要时点亮”（`wake_when_needed`）时会短暂点亮主屏至锁屏页执行（标注 `via=wake`，受频控与过热限流约束），否则返回 `INPUT_BLOCKED_SCREEN_OFF`。
   - `screen_off.keep_screen_on` 为 `{"enabled": bool, "mode": "allow_sleep"|"keep_on"|"wake_when_needed", "held": bool, "woke": n}`，其中 `enabled` 为兼容字段（等价于 `mode != "allow_sleep"`）。
 - **过热保护状态（`status.thermal` 与 `THERMAL_STOP`）**：
-  - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null}`。
-  - 默认开启“过热自动停止”时，电池达到 47.0°C 或系统热状态 ≥ 3（严重）触发两段式锁存：离开危险区后电池 < 45.0°C 且热状态 < 3 持续 60 秒即可在首页电源菜单手动恢复并进入降负载态（1 小时内再次触发则收紧为 < 41.0°C、热状态 < 2、持续 180 秒）。用户也可在 **设置 › 过热保护** 确认风险提示后关闭自动停止（保留降负载、危险区单次高优提醒与系统自带热保护）。
+  - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null, "mode": "standard"|"relaxed"|"off", "headroom": number|null, "limited": bool, "ocr_paused": bool}`。`headroom` 是系统热余量预测（1.0 = 系统自己的“严重”点），不支持时为 null。
+  - 判断以系统热状态与热余量为主，电池温度平滑后只作兜底，每档都要条件持续一段时间。标准档（默认）：热状态 ≥ 3、热余量 ≥ 1.0 或电池 ≥ 47°C 持续 30 秒降负载（`limited`）；热状态 ≥ 4 或电池 ≥ 50°C 持续 30 秒暂停文字识别（`ocr_paused`）；热状态 ≥ 4 或电池 ≥ 52°C 持续 60 秒停止后台任务，热状态 ≥ 5 或电池 ≥ 55°C 立即停止。宽松档在热状态 ≥ 4 / 50°C 降负载，热状态 ≥ 5 / 55°C 停止。停止后冷却达标持续 60 秒自动恢复（1 小时内再次触发需 180 秒），`retry_after_s` 为剩余秒数；用户也可在首页电源菜单提前恢复。**设置 › 过热保护** 可选标准、宽松或关闭（关闭需确认风险，只在达到标准档停止条件时提醒一次）。
 - **标题**：`vscreen title "在比价耳机"` 让用户在悬浮窗上看到你在做什么，最多 40 字，回合结束时清除。
 
 ## 5. 盯守和事件

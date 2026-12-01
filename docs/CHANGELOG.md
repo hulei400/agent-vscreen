@@ -2,6 +2,10 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.3-beta1 (versionCode 82)
+
+- **Thermal protection no longer stops on ordinary warmth**: the policy follows Android's own thermal status and thermal headroom first, with a smoothed battery temperature only as a safety net; every tier needs its condition to last (30–60 s) and leaves with a margin, so brief warmth or a single vendor "severe" report does nothing. Standard (default) throttles at severe status / 100% thermal load / 47 °C, pauses OCR at critical / 50 °C, stops only at critical or 52 °C held 60 s (immediately at emergency / 55 °C). The stop clears by itself after 60 s cool (180 s after a repeat within 1 hour); a lock persisted by an earlier run only counts time since the phone was last hot. Settings › Thermal protection: Standard / Relaxed / Off; `thermal` adds `mode`, `headroom`, `limited`, `ocr_paused`.
+
 ## 2.0.2 (versionCode 81)
 
 Stable release covering 2.0.2-beta1 to beta3 (code 78–80); code unchanged from beta3.

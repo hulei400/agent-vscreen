@@ -1392,7 +1392,6 @@ settings_app_rules	ui	应用规则	App rules	アプリのルール
 settings_app_sound	ui	应用静音	App sound	アプリの音声
 settings_applies_only_to_the_background	ui	仅作用于副屏，不影响你自己使用。	Applies only to the background screen, not to your own use.	バックグラウンド画面だけに適用され、自分での操作には影響しません。
 settings_apps_on_the_background_screen	ui	副屏中的应用不通过手机扬声器播放声音（如视频、直播）。应用移到主屏或副屏释放时恢复声音；App 异常退出后，下次连接时自动恢复。	Apps on the background screen do not play sound through the phone (videos, live streams). Sound returns when an app moves to the main screen or the screen is released; after a crash it is restored on the next connection.	バックグラウンド画面のアプリは端末から音を出しません（動画、ライブ配信など）。アプリがメイン画面に移るか画面が解放されると音が戻り、クラッシュ後は次の接続時に復元されます。
-settings_auto_stop_when_overheating	ui	过热自动停止	Auto-stop when overheating	過熱時に自動停止
 settings_background_recording	ui	后台录制	Background recording	バックグラウンド録画
 settings_background_screen	ui	副屏	Background screen	バックグラウンド画面
 settings_background_screen_muting_off_manage	ui	副屏静音已关闭 · 可单独管理各应用	Background-screen muting off · manage apps individually	バックグラウンド画面のミュートはオフ · アプリごとに管理できます
@@ -1460,9 +1459,10 @@ settings_permission_source	ui	权限来源	Permission source	権限の取得元
 settings_permissions	ui	权限	Permissions	権限
 settings_pick_a_level_for_each	ui	在 接入 › agent 详情 中为每个 agent 选择档位，可逐项修改或使用“自定义”。放宽权限需指纹验证，收紧立即生效。经公网接入的 agent 在任何档位都不能做系统操作。	Pick a level for each agent under Connect › the agent; rows can be changed one by one, or use Custom. Widening needs a fingerprint; narrowing applies at once. Agents connected over the public internet can never do system actions, at any level.	接続 › 各エージェントでレベルを選びます。行ごとに変更するか「カスタム」を使えます。権限の拡大には指紋が必要で、縮小はすぐに反映されます。公開インターネット経由で接続したエージェントは、どのレベルでもシステム操作はできません。
 settings_pp_ocrv6_offline_on_this	ui	PP-OCRv6，本机离线运行	PP-OCRv6, offline on this phone	PP-OCRv6、この端末でオフライン動作
+settings_protection_level	ui	保护强度	Protection level	保護レベル
 settings_protection_state	ui	保护状态	Protection state	保護の状態
 settings_ready	ui	已就绪	Ready	準備完了
-settings_ready_to_resume	ui	可手动恢复	Ready to resume	再開の準備完了
+settings_ready_to_resume	ui	即将恢复	Ready to resume	再開の準備完了
 settings_recognition_and_recording	ui	识别与录制	Recognition and recording	認識と録画
 settings_recommended	ui	（推荐）	 (recommended)	（推奨）
 settings_records_and_diagnostics	ui	记录与诊断	Records and diagnostics	記録と診断
@@ -1490,14 +1490,16 @@ settings_the_background_screen_pauses_when	ui	副屏随主屏熄屏而暂停	The
 settings_the_newest_release_on_github	ui	，GitHub 上最新的发布是 {0}	; the newest release on GitHub is {0}	；GitHub の最新リリースは{0}です
 settings_the_old_token_stops_working	ui	旧令牌将立即失效，使用它的 agent 需要重新接入。	The old token stops working at once; agents using it must connect again.	古いトークンはすぐに無効になり、使っているエージェントは接続し直す必要があります。
 settings_the_system_blocks_background_screen	ui	熄屏时系统会阻止副屏触摸	The system blocks background-screen touch while the screen is off	画面オフ中はシステムがバックグラウンド画面のタッチをブロックします
+settings_thermal_load	ui	系统热负荷	System thermal load	システムの熱負荷
+settings_thermal_load_unsupported	ui	不支持	Not supported	非対応
 settings_thermal_protection	ui	过热保护	Thermal protection	過熱保護
-settings_thermal_protection_works_in_three	ui	为避免长时间后台任务导致手机过热，热保护分三层：⏎⏎• 降负载与暂停识别：电池升温或系统热状态升高时，自动降低副屏帧率、改用轻量文字识别，必要时暂停 OCR 与后台唤醒。⏎• 过热自动停止（默认开启）：电池达到 47.0°C 或系统热状态达到严重级别时停止后台任务并锁定。离开危险区后，电池低于 45.0°C 且热状态低于严重持续 60 秒即可在首页电源菜单手动恢复（1 小时内再次触发将收紧为低于 41.0°C 且热状态低于中度持续 180 秒）。⏎• 关闭过热自动停止：不再强制停止或锁定，进入高温区时仅发一条不阻断的高优先级提醒；降负载策略与 Android 系统自带的降频和过热关机保护仍然有效。	Thermal protection works in three layers to keep long background runs safe:⏎⏎• Load throttling: as battery temperature or system thermal status rises, frame rate drops, OCR falls back to the lighter engine, and OCR or background wakes pause when needed.⏎• Auto-stop when overheating (on by default): stops background work and latches when battery reaches 47.0°C or system thermal status reaches severe. Once out of the danger zone, holding below 45.0°C and below severe status for 60 s lets you resume manually in the Home power menu (a second trip within 1 hour tightens recovery to below 41.0°C and below moderate status for 180 s).⏎• Turning auto-stop off: disables hard stop and latch, posting a single non-blocking high-priority warning per danger-zone entry while keeping load throttling and Android's built-in thermal protection active.	長時間のバックグラウンド動作を安全に保つため、過熱保護は3段階で働きます：⏎⏎• 負荷の調整：バッテリー温度やシステムの熱状態が上がると、フレームレートを下げ、OCR を軽量エンジンに切り替え、必要に応じて OCR やバックグラウンドの起動を一時停止します。⏎• 過熱時に自動停止（既定でオン）：バッテリーが47.0°C に達するか、システムの熱状態が深刻（severe）になるとバックグラウンド作業を止めてロック状態にします。危険域を出た後、45.0°C 未満かつ深刻（severe）未満を60秒保つと、ホームの電源メニューから手動で再開できます（1時間以内に2回目の停止があると、復帰条件は41.0°C 未満かつ中程度（moderate）未満を180秒に厳しくなります）。⏎• 自動停止をオフにした場合：強制停止とロックを無効にし、危険域に入るたびに操作を妨げない高優先度の警告を1回だけ出します。負荷の調整と Android 標準の過熱保護は引き続き有効です。
+settings_thermal_protection_works_in_three	ui	过热保护以 Android 系统自己的热状态和热余量为主，电池温度只作兜底；所有判断都需要状态持续一段时间，短暂发热不会触发。⏎⏎• 标准（默认）：系统热状态达到“严重”或热负荷满 100% 持续 30 秒，或电池持续 ≥ 47°C 时降负载（降低副屏帧率、暂停后台识别与唤醒、改用轻量文字识别）；热状态达到“危急”或电池 ≥ 50°C 时暂停文字识别；热状态“危急”或电池 ≥ 52°C 持续 60 秒才停止任务，仅“紧急”或电池 ≥ 55°C 立即停止。⏎• 宽松：适合系统很早就报高热状态的手机，只在热状态“危急”或电池 ≥ 50°C 时降负载，热状态“紧急”或电池 ≥ 55°C 才停止任务。⏎• 关闭：不降负载也不停止，只在达到标准档停止条件时发一条提醒。⏎⏎停止后会在冷却达标并持续 60 秒后自动恢复（1 小时内再次触发需持续 180 秒），也可在首页电源菜单提前恢复。	Thermal protection follows Android's own thermal status and thermal headroom first; battery temperature is only a safety net. Every decision needs the condition to last a while, so brief warmth never triggers it.⏎⏎• Standard (default): throttles (lower frame rate, background recognition and wakes paused, lighter OCR) when thermal status reaches severe or thermal load hits 100% for 30 s, or battery stays at 47°C or above; pauses OCR at critical status or 50°C; stops work only after critical status or 52°C for 60 s, immediately only at emergency status or 55°C.⏎• Relaxed: for phones whose system reports high thermal states early; throttles only at critical status or 50°C and stops work at emergency status or 55°C.⏎• Off: no throttling or stopping; a single warning when the standard stop condition is reached.⏎⏎After a stop, work resumes automatically once cool for 60 s (180 s after a repeat within 1 hour), or earlier from the Home power menu.	過熱保護は Android 自身の熱状態と熱ヘッドルームを優先し、バッテリー温度は安全網としてのみ使います。どの判断も状態が一定時間続くことが条件で、一時的な発熱では動作しません。⏎⏎• 標準（既定）：熱状態が「深刻」または熱負荷 100% が 30 秒続くか、バッテリーが 47°C 以上を保つと負荷を調整します（フレームレート低下、バックグラウンド認識と起動の一時停止、軽量 OCR）。熱状態「危険」または 50°C で OCR を一時停止し、熱状態「危険」または 52°C が 60 秒続いたときだけ作業を停止します。即時停止は「緊急」または 55°C のときのみです。⏎• 緩め：熱状態を早めに報告する端末向け。熱状態「危険」または 50°C で負荷を調整し、「緊急」または 55°C で停止します。⏎• オフ：負荷の調整も停止も行わず、標準の停止条件に達したときに一度だけ通知します。⏎⏎停止後は冷却条件を 60 秒保つと自動で再開します（1 時間以内の再発時は 180 秒）。ホームの電源メニューから早めに再開することもできます。
 settings_thermal_status	ui	系统热状态	Thermal status	熱の状態
 settings_these_tokens_were_never_used	ui	这些令牌从未被使用过，删除后立即失效。	These tokens were never used; they stop working once removed.	これらのトークンは一度も使われていません。削除するとすぐに無効になります。
 settings_token_regenerated	ui	已重新生成令牌	Token regenerated	トークンを再生成しました
 settings_turn_idle_timeout	ui	任务轮次时长	Turn idle timeout	ターンのタイムアウト
 settings_turn_off	ui	确认关闭	Turn off	オフにする
-settings_turn_off_overheat_auto_stop	ui	关闭过热自动停止？	Turn off overheat auto-stop?	過熱時の自動停止をオフにしますか？
+settings_turn_off_overheat_auto_stop	ui	关闭过热保护？	Turn off thermal protection?	過熱保護をオフにしますか？
 settings_unknown	ui	未知	Unknown	不明
 settings_up_to_date	ui	已是最新	Up to date	最新です
 settings_update_channel	ui	更新渠道	Update channel	アップデートのチャネル
@@ -1508,7 +1510,7 @@ settings_what_each_setting_does	ui	各设置项说明	What each setting does	各
 settings_what_s_new	ui	更新日志	What's new	更新履歴
 settings_when_a_watch_sees_its	ui	监视条件触发时，事件默认只进入队列。填写应用包名后，事件还会广播给该应用；留空则不广播。	When a watch sees its condition, the event is only queued by default. With a package here it is also broadcast to that app; empty means none.	監視が条件を検出すると、既定ではイベントはキューに入るだけです。ここにパッケージを入れると、そのアプリにもブロードキャストします。空欄なら送りません。
 settings_when_screen_is_off	ui	熄屏时	When screen is off	画面オフ時
-settings_when_turned_off_long_running	ui	关闭后，长时间任务可能让手机过热：发烫、降频卡顿、电池加速老化，严重时系统会强制关机。之后只剩 Android 系统自带的降频和过热关机保护。	When turned off, long-running tasks may overheat the phone: excessive heat, thermal throttling and lag, accelerated battery wear, and in severe cases forced shutdown by the system. Only Android's built-in throttling and thermal shutdown will remain.	オフにすると、長時間のタスクで端末が過熱するおそれがあります：過度の発熱、熱による性能低下とカクつき、バッテリーの劣化の加速、深刻な場合はシステムによる強制シャットダウン。残るのは Android 標準の性能制限と過熱シャットダウンだけです。
+settings_when_turned_off_long_running	ui	关闭后不再降负载或停止任务，长时间任务可能让手机发烫、降频卡顿、电池加速老化，严重时系统会强制关机。之后只剩 Android 系统自带的降频和过热关机保护。	When turned off, work is no longer throttled or stopped. Long-running tasks may make the phone hot, throttle and lag, wear the battery faster, and in severe cases trigger a forced shutdown by the system. Only Android's built-in throttling and thermal shutdown will remain.	オフにすると負荷の調整や停止を行いません。長時間のタスクで端末が発熱し、性能低下やカクつき、バッテリーの劣化が進み、深刻な場合はシステムによる強制シャットダウンが起こるおそれがあります。残るのは Android 標準の性能制限と過熱シャットダウンだけです。
 setup_accessibility_read_only	ui	无障碍（只读）	Accessibility (read-only)	ユーザー補助（読み取り専用）
 setup_all_set	ui	全部已就绪	All set	設定完了
 setup_automatic_setup_failed	ui	自动设置没成功：	Automatic setup failed: 	自動設定に失敗しました：
@@ -1705,9 +1707,9 @@ teach_review_saved_as	ui	已存成「{0}」	Saved as "{0}"	「{0}」として保
 teach_review_the_password_is_not_saved	ui	不会保存密码，调用时由 agent 填写	The password is not saved; the agent fills it in when calling	パスワードは保存されません。呼び出し時にエージェントが入力します
 thermal_guard_agent_vscreen_stopped_due_to	ui	Agent-VScreen 已因过热停止	Agent-VScreen stopped due to heat	Agent-VScreen は過熱のため停止しました
 thermal_guard_battery_temperature_reading	ui	读取电池温度	battery temperature reading	バッテリー温度の値
-thermal_guard_battery_thermal_status_auto_stop	ui	当前电池 {0}，系统热状态 {1}。因已关闭“过热自动停止”，后台任务不会被强制停止（仅保留降负载和系统自带保护）。	Battery {0}, thermal status {1}. Auto-stop is off, so background work is not stopped (throttling and Android system protection remain active).	バッテリー {0}、システムの熱状態 {1}。自動停止はオフのため、バックグラウンド作業は停止しません（負荷の調整と Android の保護は有効です）。
+thermal_guard_battery_thermal_status_auto_stop	ui	当前电池 {0}，系统热状态 {1}。过热保护已关闭，不会降负载或停止任务，只剩 Android 系统自带的保护。	Battery {0}, thermal status {1}. Thermal protection is off, so work is neither throttled nor stopped; only Android system protection remains.	バッテリー {0}、システムの熱状態 {1}。過熱保護はオフのため、負荷の調整も停止も行いません。Android の保護のみ有効です。
 thermal_guard_cooling	ui	冷却等待	cooling	冷却中
-thermal_guard_cooling_requirements_met_resume_manually	ui	已满足冷却条件，请在首页电源菜单手动恢复。	Cooling requirements met; resume manually in the Home power menu.	冷却条件を満たしました。ホームの電源メニューから手動で再開できます。
+thermal_guard_cooling_met_auto_resume	ui	已满足冷却条件，马上自动恢复。	Cooling requirements met; resuming automatically.	冷却条件を満たしました。まもなく自動で再開します。
 thermal_guard_critical	ui	危急	critical	危険
 thermal_guard_emergency	ui	紧急	emergency	緊急
 thermal_guard_high_phone_temperature_warning	ui	手机温度过高提醒	High phone temperature warning	端末の高温警告
@@ -1716,18 +1718,21 @@ thermal_guard_locked_hot	ui	过热锁定	locked (hot)	ロック（高温）
 thermal_guard_moderate	ui	中度	moderate	中程度
 thermal_guard_none	ui	正常	none	なし
 thermal_guard_normal	ui	正常	normal	正常
-thermal_guard_not_ready_to_resume_then	ui	尚不满足恢复条件：{0}（满足后需持续 {1} 秒，再在首页电源菜单手动恢复）。	Not ready to resume: {2} (then hold for {1} s before resuming in the Home power menu).	まだ再開できません：{2}（その後{1}秒保ってから、ホームの電源メニューで再開してください）。
+thermal_guard_not_ready_to_resume_then	ui	尚不满足恢复条件：{0}（满足后持续 {1} 秒即自动恢复）。	Not ready to resume: {2} (then resumes automatically after {1} s).	まだ再開できません：{2}（その後{1}秒続けば自動で再開します）。
 thermal_guard_overheat_protection_battery_thermal_stat	ui	过热保护（{0}）：当前电池 {1}，系统热状态 {2}。	Overheat protection ({0}): battery {1}, thermal status {2}. 	過熱保護（{0}）：バッテリー {1}、システムの熱状態 {2}。
-thermal_guard_ready_to_resume	ui	可手动恢复	ready to resume	再開の準備完了
+thermal_guard_ready_to_resume	ui	即将恢复	ready to resume	再開の準備完了
 thermal_guard_severe	ui	严重	severe	深刻
 thermal_guard_shutdown	ui	关机	shutdown	シャットダウン
-thermal_guard_still_in_danger_zone_and	ui	仍处于危险区，无法恢复；请等待电池降到 {0} 以下且系统热状态低于{1}。	Still in danger zone and cannot resume yet; wait for battery below {0} and thermal status below {1}.	まだ危険域にあり再開できません。バッテリーが {0} 未満、熱状態が {1} 未満になるまでお待ちください。
+thermal_guard_still_in_danger_zone_and	ui	仍处于高温区；电池低于 {0} 且系统热状态低于{1}后开始冷却计时，随后自动恢复。	Still too hot; cooling starts once battery is below {0} and thermal status is below {1}, then it resumes automatically.	まだ高温です。バッテリーが {0} 未満、熱状態が{1}未満になると冷却を開始し、その後自動で再開します。
 thermal_guard_system_thermal_status_reading	ui	读取系统热状态	system thermal status reading	システムの熱状態の値
-thermal_guard_temperature_and_status_are_safe	ui	温度与状态已达标，预计还需持续冷却约 {0} 秒后可在首页电源菜单手动恢复。	Temperature and status are safe; wait about {0} s more before resuming in the Home power menu.	温度と状態は安全です。あと約{0}秒待ってから、ホームの電源メニューで再開してください。
+thermal_guard_temperature_and_status_are_safe	ui	温度与状态已达标，约 {0} 秒后自动恢复，也可在首页电源菜单立即恢复。	Temperature and status are safe; resumes automatically in about {0} s, or resume now in the Home power menu.	温度と状態は安全です。約{0}秒後に自動で再開します。ホームの電源メニューからすぐに再開することもできます。
 thermal_guard_thermal_protection_normal_battery_therma	ui	热保护正常：当前电池 {0}，系统热状态 {1}。	Thermal protection normal: battery {0}, thermal status {1}.	過熱保護は正常です：バッテリー {0}、システムの熱状態 {1}。
 thermal_guard_unknown	ui	未知	unknown	不明
 thermal_guard_wait_for_battery_below	ui	等待电池降到 {0} 以下	wait for battery below {0}	バッテリーが{0}未満になるまで待機
 thermal_guard_wait_for_thermal_status_below	ui	等待系统热状态降到{0}以下	wait for thermal status below {0}	熱状態が{0}未満になるまで待機
+thermal_mode_off	ui	关闭	Off	オフ
+thermal_mode_relaxed	ui	宽松	Relaxed	緩め
+thermal_mode_standard	ui	标准	Standard	標準
 turns_it_has_a_command_running	agent	（它有命令正在执行，执行完后再安静 {0} 才自动让出）	 (it has a command running; it gives way after {0} of quiet once that finishes)
 turns_its_last_command_ended_ago	agent	（它的上一条命令 {0}前结束，再安静 {1} 自动让出）	 (its last command ended {0} ago; it gives way after {1} more of quiet)
 turns_min_s	agent	{0} 分 {1} 秒	{0} min {1} s
