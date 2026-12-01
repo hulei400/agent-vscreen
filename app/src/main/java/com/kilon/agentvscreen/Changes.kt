@@ -38,6 +38,11 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 81,
+            versionName = "2.0.2",
+            items = emptyList(),
+        ),
+        Release(
             versionCode = 80,
             versionName = "2.0.2-beta3",
             items = listOf(
