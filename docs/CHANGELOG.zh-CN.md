@@ -2,6 +2,10 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.3-beta1（versionCode 82）
+
+- **过热保护不再一发热就停**：以 Android 系统自己的热状态和热余量为主，电池温度平滑后只作兜底；每档都要条件持续 30–60 秒才生效、退出留余量，短暂发热或厂商偶发报一次“严重”不再触发。宽松档（默认）只在热状态危急 / 50 °C 时降负载并暂停文字识别，紧急或 55 °C 持续 60 秒才停止任务（关机级 / 58 °C 立即停止）；标准档在热状态严重 / 热负荷 100% / 47 °C 时降负载，危急或 52 °C 持续 60 秒停止。停止后冷却 60 秒自动恢复（1 小时内再次触发需 180 秒）；旧进程留下的锁只从最后一次高温开始计时。设置 › 过热保护可选宽松 / 标准 / 关闭；`thermal` 新增 `mode`、`headroom`、`limited`、`ocr_paused`。
+
 ## 2.0.2（versionCode 81）
 
 正式版，包含 2.0.2-beta1 至 beta3（code 78–80）的全部改动，代码与 beta3 相同。

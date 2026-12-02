@@ -144,13 +144,13 @@ fun SettingsTab(bottom: Dp) {
                     com.kilon.agentvscreen.core.VScreenAwake.syncScreenLock()
                 },
             )
-            val heatStopOn by com.kilon.agentvscreen.host.ThermalGuard.hardStopEnabled.collectAsState()
+            val heatMode by com.kilon.agentvscreen.host.ThermalGuard.mode.collectAsState()
             ArrowPreference(
                 title = tr(S.settings_thermal_protection),
                 endActions = {
                     Value(
-                        if (heatStopOn) tr(S.connect_on) else tr(S.automation_off),
-                        if (!heatStopOn) Palette.stopped else MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        com.kilon.agentvscreen.host.ThermalGuard.modeName(heatMode),
+                        if (heatMode == com.kilon.agentvscreen.host.HeatPolicy.Mode.OFF) Palette.stopped else MiuixTheme.colorScheme.onSurfaceVariantActions,
                     )
                 },
                 onClick = { nav.go(Route.Thermal) },
@@ -542,15 +542,15 @@ fun FloatingWindowPage() {
     }
 }
 
-/** Settings › Thermal protection — live temperature/phase status and opt-out hard-stop switch with risk confirmation. */
+/** Settings › Thermal protection — live readings/phase and the protection level (Off asks for confirmation). */
 @Composable
 fun ThermalPage() {
-    val hardStopOn by com.kilon.agentvscreen.host.ThermalGuard.hardStopEnabled.collectAsState()
+    val heatMode by com.kilon.agentvscreen.host.ThermalGuard.mode.collectAsState()
     var snap by remember { mutableStateOf(com.kilon.agentvscreen.host.ThermalGuard.snapshot()) }
     var confirmOff by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(hardStopOn) {
+    androidx.compose.runtime.LaunchedEffect(heatMode) {
         while (true) {
             try {
                 snap = withContext(Dispatchers.IO) { com.kilon.agentvscreen.host.ThermalGuard.snapshot() }
@@ -588,6 +588,12 @@ fun ThermalPage() {
                 endActions = { Value(statusText) },
             )
             BasicComponent(
+                title = tr(S.settings_thermal_load),
+                endActions = {
+                    Value(snap.headroom?.let { "${Math.round(it * 100f)}%" } ?: tr(S.settings_thermal_load_unsupported))
+                },
+            )
+            BasicComponent(
                 title = tr(S.settings_protection_state),
                 summary = if (snap.phase != com.kilon.agentvscreen.host.HeatPolicy.Phase.NORMAL) {
                     com.kilon.agentvscreen.host.ThermalGuard.formatReason(snap)
@@ -603,17 +609,20 @@ fun ThermalPage() {
         }
 
         Group(tr(S.settings_control)) {
-            SwitchPreference(
-                checked = hardStopOn,
-                onCheckedChange = { want ->
-                    if (want) {
-                        com.kilon.agentvscreen.host.ThermalGuard.setHardStopEnabled(true)
-                        snap = com.kilon.agentvscreen.host.ThermalGuard.snapshot()
-                    } else {
+            val modes = com.kilon.agentvscreen.host.HeatPolicy.Mode.entries
+            OverlayDropdownPreference(
+                items = modes.map { com.kilon.agentvscreen.host.ThermalGuard.modeName(it) },
+                selectedIndex = modes.indexOf(heatMode),
+                title = tr(S.settings_protection_level),
+                onSelectedIndexChange = { i ->
+                    val want = modes[i]
+                    if (want == com.kilon.agentvscreen.host.HeatPolicy.Mode.OFF) {
                         confirmOff = true
+                    } else {
+                        com.kilon.agentvscreen.host.ThermalGuard.setMode(want)
+                        snap = com.kilon.agentvscreen.host.ThermalGuard.snapshot()
                     }
                 },
-                title = tr(S.settings_auto_stop_when_overheating),
             )
         }
     }
@@ -631,7 +640,7 @@ fun ThermalPage() {
             },
             confirmButton = {
                 LinkButton(onClick = {
-                    com.kilon.agentvscreen.host.ThermalGuard.setHardStopEnabled(false)
+                    com.kilon.agentvscreen.host.ThermalGuard.setMode(com.kilon.agentvscreen.host.HeatPolicy.Mode.OFF)
                     snap = com.kilon.agentvscreen.host.ThermalGuard.snapshot()
                     confirmOff = false
                 }) { Text(tr(S.settings_turn_off), color = Palette.stopped) }

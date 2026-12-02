@@ -1,33 +1,75 @@
 package com.kilon.agentvscreen.host
 
+import kotlin.math.exp
+
 /**
- * Battery in tenths of a degree, status uses the Android 0..6 scale. Elapsed time, never wall time.
+ * Thermal policy (2.0.3-beta1 redesign). Pure logic: battery in tenths of a degree, system thermal status on the
+ * Android 0..6 scale, thermal headroom as reported by PowerManager (1.0 = the platform's own SEVERE point), elapsed
+ * time only.
  *
- * Three tiers (2.0.2-beta2 moved every threshold up by 2.0°C so routine warmth no longer throttles):
- *  - [limited]: pauses continuous background work (perception, icon detector, self-test, idle frame pump, wake keys)
- *    and downgrades on-demand OCR from heavy PP-OCRv6 to lightweight ML Kit. Enters at >= 45.0°C, or at MODERATE (2)
- *    when battery is >= 42.0°C (or temp unavailable), so mild charging warmth does not throttle; clears below 43.0°C.
- *  - [ocrPaused]: pauses all OCR (including fast ML Kit) only when genuinely near overheat (>= 46.0°C or SEVERE /
- *    locked), clearing automatically below 44.0°C once unlocked.
- *  - [locked]: two-stage hard overheat shutdown latch (>= 47.0°C or SEVERE), optional via [hardStopEnabled]:
- *      * [Phase.LOCKED_HOT]: still in danger zone (>= 47.0°C or status >= SEVERE); cannot resume.
- *      * [Phase.COOLING]: left danger zone; normal recovery requires battery < 45.0°C and status < SEVERE for 60 s.
- *        If re-triggered within 1 hour of the previous resume, recovery tightens to < 41.0°C and status < MODERATE
- *        for 180 s.
- *      * [Phase.READY]: recovery criteria met; manual resume enters [limited] and clears automatically by normal rules.
+ * Why the redesign: the old policy treated a single instantaneous battery reading (45/46/47°C) or a single
+ * THERMAL_STATUS_SEVERE callback as an emergency. Battery temperature is dominated by charging and ambient heat and
+ * routinely sits in the mid-40s on a phone that is merely warm; many vendor ROMs report SEVERE for ordinary skin-temp
+ * throttling. One spike latched a persisted hard stop that also survived app restarts and needed a manual resume, so
+ * the app was often "overheated" right after opening it.
+ *
+ * Now:
+ *  - The system's own calibrated signals lead (thermal status, headroom); battery temperature is a smoothed safety net
+ *    with thresholds near where batteries are actually at risk, not where phones feel warm.
+ *  - Every tier needs its condition to hold for a dwell time ([Profile]); only extreme readings act at once.
+ *  - Leaving a tier needs a margin below the entry point held for a while (no flapping).
+ *  - The hard stop recovers by itself once cool for [COOL_UNLOCK_HOLD_MS] (stricter after a recent re-trip); the
+ *    user may resume earlier from the power menu once the readings are cool.
+ *  - Three user-selectable [Mode]s: RELAXED (default), STANDARD, OFF (no app-side throttling or stop; one warning
+ *    notification when STANDARD would have stopped).
+ *
+ * Tiers, from mild to severe:
+ *  - [limited]: pauses continuous background work and downgrades heavy OCR.
+ *  - [ocrPaused]: pauses all OCR.
+ *  - [locked]: stops background work until the phone cools down.
  */
 internal class HeatPolicy(
     initiallyLocked: Boolean,
-    hardStopEnabled: Boolean = true,
+    mode: Mode = DEFAULT_MODE,
     private var lastResumedAt: Long? = null,
     initiallyStrictUnlock: Boolean = false,
+    /** Time the phone has already been out of the danger zone before this instance existed (persisted lock). */
+    cooledCreditMs: Long = 0L,
 ) {
+    enum class Mode(val key: String) {
+        RELAXED("relaxed"),
+        STANDARD("standard"),
+        OFF("off");
+
+        companion object {
+            fun of(key: String?): Mode? = entries.firstOrNull { it.key == key }
+        }
+    }
+
     enum class Phase(val key: String) {
         NORMAL("normal"),
         LOCKED_HOT("locked_hot"),
         COOLING("cooling"),
         READY("ready"),
     }
+
+    enum class Event { NONE, TRIPPED, RECOVERED }
+
+    /** Entry thresholds per mode. Temperatures in tenths of °C, dwell in ms. A null headroom means "not used". */
+    data class Profile(
+        val limitStatus: Int,
+        val limitHeadroom: Float?,
+        val limitTemp: Int,
+        val limitDwellMs: Long,
+        val ocrStatus: Int,
+        val ocrTemp: Int,
+        val ocrDwellMs: Long,
+        val stopStatus: Int,
+        val stopTemp: Int,
+        val stopDwellMs: Long,
+        val instantStatus: Int,
+        val instantTemp: Int,
+    )
 
     data class ToggleResult(val unlocked: Boolean, val tripped: Boolean)
 
@@ -44,144 +86,243 @@ internal class HeatPolicy(
         val unlockMaxStatusExclusive: Int,
         val holdMs: Long,
         val retryAfterS: Int?,
+        val mode: Mode = DEFAULT_MODE,
+        val headroom: Float? = null,
     )
 
-    @Volatile var hardStopEnabled: Boolean = hardStopEnabled; private set
-    @Volatile var locked: Boolean = initiallyLocked && hardStopEnabled; private set
+    /** One tier: enters after its condition held for a dwell, leaves after its exit condition held for a dwell. */
+    private class Tier {
+        var on = false
+        private var enterSince: Long? = null
+        private var exitSince: Long? = null
+
+        fun step(enter: Boolean, instant: Boolean, exit: Boolean, enterDwell: Long, exitDwell: Long, now: Long) {
+            if (!on) {
+                exitSince = null
+                if (instant) { on = true; enterSince = null; return }
+                if (!enter) { enterSince = null; return }
+                val s = enterSince ?: now.also { enterSince = it }
+                if (now - s >= enterDwell) { on = true; enterSince = null }
+            } else {
+                enterSince = null
+                if (!exit) { exitSince = null; return }
+                val s = exitSince ?: now.also { exitSince = it }
+                if (now - s >= exitDwell) { on = false; exitSince = null }
+            }
+        }
+
+        fun force(value: Boolean) { on = value; enterSince = null; exitSince = null }
+
+        /** Only the entry half (the lock's exit is handled by the cooling hold). */
+        fun arm(enter: Boolean, instant: Boolean, dwell: Long, now: Long): Boolean {
+            if (instant) { enterSince = null; return true }
+            if (!enter) { enterSince = null; return false }
+            val s = enterSince ?: now.also { enterSince = it }
+            if (now - s >= dwell) { enterSince = null; return true }
+            return false
+        }
+    }
+
+    @Volatile var mode: Mode = mode; private set
+    val hardStopEnabled: Boolean get() = mode != Mode.OFF
+    @Volatile var locked: Boolean = initiallyLocked && mode != Mode.OFF; private set
     @Volatile var limited: Boolean = this.locked; private set
     @Volatile var ocrPaused: Boolean = this.locked; private set
     @Volatile var strictUnlock: Boolean = this.locked && initiallyStrictUnlock; private set
+
+    private val limitTier = Tier().apply { force(locked) }
+    private val ocrTier = Tier().apply { force(locked) }
+    private val stopTier = Tier()
+    private val alertTier = Tier()
     private var coolSince: Long? = null
-    private var lastTemp: Int? = null
+    private var credit: Long = if (locked) cooledCreditMs.coerceAtLeast(0L) else 0L
+
+    private var rawTemp: Int? = null
     private var lastStatus: Int? = null
-    private var inDangerWhenDisabled: Boolean = false
+    private var tempEma: Double? = null
+    private var headroomEma: Double? = null
+    private var lastSampleAt: Long? = null
     private var pendingDangerAlert: Boolean = false
 
-    private fun isDanger(temp: Int?, status: Int?): Boolean =
-        (temp != null && temp >= LOCK_TEMP) || (status != null && status >= LOCK_STATUS)
+    private fun profile(m: Mode = mode): Profile = if (m == Mode.RELAXED) RELAXED else STANDARD
+
+    private val smoothTemp: Int? get() = tempEma?.let { Math.round(it).toInt() }
+
+    private fun ema(prev: Double?, value: Double?, dt: Long, tau: Long): Double? {
+        if (value == null) return null
+        if (prev == null || dt <= 0L) return prev ?: value
+        val a = 1.0 - exp(-dt.toDouble() / tau)
+        return prev + a * (value - prev)
+    }
+
+    private fun stopCond(p: Profile): Boolean {
+        val t = smoothTemp; val s = lastStatus
+        return (t != null && t >= p.stopTemp) || (s != null && s >= p.stopStatus)
+    }
+
+    private fun instantCond(p: Profile): Boolean {
+        val t = rawTemp; val s = lastStatus
+        return (t != null && t >= p.instantTemp) || (s != null && s >= p.instantStatus)
+    }
+
+    private fun isHot(p: Profile = profile()): Boolean = stopCond(p) || instantCond(p)
+
+    private fun unlockTemp(p: Profile = profile()): Int = p.stopTemp - if (strictUnlock) STRICT_UNLOCK_MARGIN else COOL_UNLOCK_MARGIN
+    private fun unlockMaxStatusExclusive(p: Profile = profile()): Int = if (strictUnlock) p.stopStatus - 1 else p.stopStatus
+    private fun unlockHoldMs(): Long = if (strictUnlock) STRICT_UNLOCK_HOLD_MS else COOL_UNLOCK_HOLD_MS
+
+    /** Every signal we have is below the unlock line, and we have at least one. */
+    private fun meetsCool(p: Profile = profile()): Boolean {
+        val t = smoothTemp; val s = lastStatus
+        if (t == null && s == null) return false
+        if (rawTemp != null && rawTemp!! >= p.instantTemp) return false
+        return (t == null || t < unlockTemp(p)) && (s == null || s < unlockMaxStatusExclusive(p))
+    }
 
     private fun shouldUseStrict(now: Long): Boolean {
         val prev = lastResumedAt ?: return false
         return now >= prev && (now - prev) < RECURRENCE_WINDOW_MS
     }
 
-    private fun unlockTemp(): Int = if (strictUnlock) STRICT_UNLOCK_TEMP else COOL_UNLOCK_TEMP
-    private fun unlockMaxStatusExclusive(): Int = if (strictUnlock) MODERATE_STATUS else LOCK_STATUS
-    private fun unlockHoldMs(): Long = if (strictUnlock) STRICT_UNLOCK_HOLD_MS else COOL_UNLOCK_HOLD_MS
-
-    private fun meetsCool(temp: Int?, status: Int?): Boolean =
-        temp != null && temp < unlockTemp() && status != null && status < unlockMaxStatusExclusive()
-
-    private fun updateSoftTiers(temp: Int?, status: Int?) {
-        val hasSignal = temp != null || status != null
-        val ocrHot = locked || (temp != null && temp >= OCR_PAUSE_TEMP) || (status != null && status >= LOCK_STATUS)
-        val ocrCool = !locked && !ocrHot && hasSignal &&
-            (temp == null || temp < OCR_RESUME_TEMP) &&
-            (status == null || status < LOCK_STATUS)
-        ocrPaused = locked || ocrHot || (ocrPaused && !ocrCool)
-
-        val warm = ocrPaused ||
-            (temp != null && temp >= LIMIT_TEMP) ||
-            (status != null && status >= MODERATE_STATUS && (temp == null || temp >= MODERATE_MIN_TEMP))
-        val warmCool = !locked && !warm && hasSignal &&
-            (temp == null || temp < LIMIT_RESUME_TEMP) &&
-            (status == null || status < MODERATE_STATUS || (temp != null && temp < MODERATE_RESUME_TEMP))
-        limited = locked || warm || (limited && !warmCool)
+    private fun stepSoftTiers(p: Profile, now: Long) {
+        val t = smoothTemp; val s = lastStatus; val h = headroomEma
+        val hasSignal = t != null || s != null
+        val limitHot = (t != null && t >= p.limitTemp) || (s != null && s >= p.limitStatus) ||
+            (p.limitHeadroom != null && h != null && h >= p.limitHeadroom)
+        val limitCool = hasSignal && (t == null || t < p.limitTemp - SOFT_EXIT_MARGIN) &&
+            (s == null || s < p.limitStatus) &&
+            (p.limitHeadroom == null || h == null || h < p.limitHeadroom - HEADROOM_EXIT_MARGIN)
+        val ocrHot = (t != null && t >= p.ocrTemp) || (s != null && s >= p.ocrStatus)
+        val ocrCool = hasSignal && (t == null || t < p.ocrTemp - SOFT_EXIT_MARGIN) && (s == null || s < p.ocrStatus)
+        val instant = instantCond(p)
+        ocrTier.step(ocrHot, instant, ocrCool, p.ocrDwellMs, SOFT_EXIT_HOLD_MS, now)
+        limitTier.step(limitHot, instant, limitCool, p.limitDwellMs, SOFT_EXIT_HOLD_MS, now)
     }
 
-    @Synchronized fun observe(temp: Int?, status: Int?, now: Long): Boolean {
-        lastTemp = temp
+    private fun publish() {
+        ocrPaused = locked || ocrTier.on
+        limited = ocrPaused || limitTier.on
+    }
+
+    private fun unlock(now: Long) {
+        locked = false
+        strictUnlock = false
+        coolSince = null
+        credit = 0L
+        lastResumedAt = now
+        stopTier.force(false)
+        // Come back throttled; the soft tiers clear by their own exit rules.
+        ocrTier.force(false)
+        limitTier.force(true)
+    }
+
+    /** Feed one reading. [headroom] may be null (unsupported / unavailable). */
+    @Synchronized fun observe(temp: Int?, status: Int?, now: Long, headroom: Float? = null): Event {
+        val dt = lastSampleAt?.let { now - it } ?: 0L
+        lastSampleAt = now
+        rawTemp = temp
         lastStatus = status
-        val was = locked
-        val danger = isDanger(temp, status)
-        if (hardStopEnabled) {
-            inDangerWhenDisabled = false
-            pendingDangerAlert = false
-            if (danger) {
-                if (!locked) strictUnlock = shouldUseStrict(now)
+        tempEma = if (temp == null) null else ema(tempEma, temp.toDouble(), dt, TEMP_TAU_MS)
+        val hr = headroom?.takeIf { it.isFinite() && it >= 0f }?.toDouble()
+        headroomEma = if (hr == null) null else ema(headroomEma, hr, dt, HEADROOM_TAU_MS)
+        return evaluate(now)
+    }
+
+    private fun evaluate(now: Long): Event {
+        if (mode == Mode.OFF) {
+            // No app-side throttling; warn once per entry into the zone where STANDARD would have stopped.
+            val p = STANDARD
+            val was = alertTier.on
+            alertTier.step(stopCond(p), instantCond(p), !stopCond(p) && !instantCond(p), p.stopDwellMs, SOFT_EXIT_HOLD_MS, now)
+            if (!was && alertTier.on) pendingDangerAlert = true
+            limitTier.force(false); ocrTier.force(false); stopTier.force(false)
+            locked = false
+            publish()
+            return Event.NONE
+        }
+        alertTier.force(false)
+        pendingDangerAlert = false
+        val p = profile()
+        var event = Event.NONE
+        if (!locked) {
+            if (stopTier.arm(stopCond(p), instantCond(p), p.stopDwellMs, now)) {
+                strictUnlock = shouldUseStrict(now)
                 locked = true
                 coolSince = null
-            } else if (locked) {
-                coolSince = if (meetsCool(temp, status)) coolSince ?: now else null
-            } else {
-                coolSince = null
+                credit = 0L
+                event = Event.TRIPPED
             }
         } else {
-            coolSince = null
-            if (danger) {
-                if (!inDangerWhenDisabled) {
-                    inDangerWhenDisabled = true
-                    pendingDangerAlert = true
+            if (isHot(p) || !meetsCool(p)) {
+                coolSince = null
+                if (isHot(p)) credit = 0L
+            } else {
+                if (coolSince == null) { coolSince = now - credit; credit = 0L }
+                if (now - coolSince!! >= unlockHoldMs()) {
+                    unlock(now)
+                    event = Event.RECOVERED
                 }
-            } else if (temp != null || status != null) {
-                inDangerWhenDisabled = false
             }
         }
-        updateSoftTiers(temp, status)
-        return !was && locked
+        stepSoftTiers(p, now)
+        if (locked) { ocrTier.force(true); limitTier.force(true) }
+        publish()
+        return event
     }
 
-    /** Returns true once each time the device enters the danger zone while [hardStopEnabled] is false. */
+    /** Returns true once each time the phone enters the danger zone while protection is [Mode.OFF]. */
     @Synchronized fun consumeDangerAlert(): Boolean {
         val hit = pendingDangerAlert
         pendingDangerAlert = false
         return hit
     }
 
-    @Synchronized fun setHardStopEnabled(enabled: Boolean, now: Long): ToggleResult {
-        if (hardStopEnabled == enabled) return ToggleResult(unlocked = false, tripped = false)
-        hardStopEnabled = enabled
-        if (!enabled) {
-            val wasLocked = locked
+    @Synchronized fun setMode(next: Mode, now: Long): ToggleResult {
+        if (mode == next) return ToggleResult(unlocked = false, tripped = false)
+        val wasLocked = locked
+        mode = next
+        stopTier.force(false); alertTier.force(false)
+        pendingDangerAlert = false
+        if (next == Mode.OFF) {
             locked = false
             strictUnlock = false
             coolSince = null
-            inDangerWhenDisabled = isDanger(lastTemp, lastStatus)
-            pendingDangerAlert = false
-            // Recalculate soft tiers cleanly from current readings without forcing lock carryover.
-            ocrPaused = false
-            limited = false
-            updateSoftTiers(lastTemp, lastStatus)
+            credit = 0L
+            limitTier.force(false); ocrTier.force(false)
+            publish()
             return ToggleResult(unlocked = wasLocked, tripped = false)
         }
-        inDangerWhenDisabled = false
-        pendingDangerAlert = false
-        if (isDanger(lastTemp, lastStatus)) {
-            strictUnlock = shouldUseStrict(now)
-            locked = true
-            coolSince = null
-            updateSoftTiers(lastTemp, lastStatus)
-            return ToggleResult(unlocked = false, tripped = true)
+        if (!wasLocked) {
+            // Coming back from OFF (or switching profile): start clean, extreme readings still act at once.
+            limitTier.force(false); ocrTier.force(false)
         }
-        updateSoftTiers(lastTemp, lastStatus)
-        return ToggleResult(unlocked = false, tripped = false)
+        val ev = evaluate(now)
+        return ToggleResult(unlocked = ev == Event.RECOVERED, tripped = ev == Event.TRIPPED)
     }
 
+    /** Legacy switch: on = default mode, off = OFF. */
+    @Synchronized fun setHardStopEnabled(enabled: Boolean, now: Long): ToggleResult =
+        setMode(if (enabled) DEFAULT_MODE else Mode.OFF, now)
+
+    /** Deliberate resume by the user: allowed as soon as the readings are cool, without waiting for the hold. */
     @Synchronized fun resume(now: Long): Boolean {
         if (!locked) return true
-        if (isDanger(lastTemp, lastStatus)) return false
-        val since = coolSince ?: return false
-        if (now - since < unlockHoldMs()) return false
-        locked = false
-        strictUnlock = false
-        coolSince = null
-        lastResumedAt = now
-        // Enter `limited` immediately on resume; subsequent observations clear it via normal thresholds.
-        ocrPaused = false
-        limited = true
+        val p = profile()
+        if (isHot(p) || !meetsCool(p)) return false
+        unlock(now)
+        publish()
         return true
     }
 
     @Synchronized fun snapshot(now: Long): Snapshot {
-        val uTemp = unlockTemp()
-        val uStatus = unlockMaxStatusExclusive()
+        val p = profile()
         val hold = unlockHoldMs()
         val phase: Phase
         val retryAfterS: Int?
         if (!locked) {
             phase = Phase.NORMAL
             retryAfterS = null
-        } else if (isDanger(lastTemp, lastStatus)) {
+        } else if (isHot(p)) {
             phase = Phase.LOCKED_HOT
             retryAfterS = null
         } else {
@@ -207,33 +348,54 @@ internal class HeatPolicy(
             hardStopEnabled = hardStopEnabled,
             phase = phase,
             strictUnlock = strictUnlock,
-            tempTenths = lastTemp,
+            tempTenths = rawTemp,
             status = lastStatus,
-            unlockTempTenths = uTemp,
-            unlockMaxStatusExclusive = uStatus,
+            unlockTempTenths = unlockTemp(p),
+            unlockMaxStatusExclusive = unlockMaxStatusExclusive(p),
             holdMs = hold,
             retryAfterS = retryAfterS,
+            mode = mode,
+            headroom = headroomEma?.toFloat(),
         )
     }
 
     companion object {
+        const val NONE_STATUS = 0
         const val MODERATE_STATUS = 2
-        const val LOCK_STATUS = 3
-        const val MODERATE_MIN_TEMP = 420
-        const val MODERATE_RESUME_TEMP = 410
-        const val LIMIT_TEMP = 450
-        const val LIMIT_RESUME_TEMP = 430
-        const val OCR_PAUSE_TEMP = 460
-        const val OCR_RESUME_TEMP = 440
-        const val LOCK_TEMP = 470
-        const val COOL_UNLOCK_TEMP = 450
+        const val SEVERE_STATUS = 3
+        const val CRITICAL_STATUS = 4
+        const val EMERGENCY_STATUS = 5
+        const val SHUTDOWN_STATUS = 6
+
+        /** Default for new installs and for the legacy "auto-stop on" setting. */
+        val DEFAULT_MODE = Mode.RELAXED
+
+        /** Stricter: throttle on the system's own SEVERE point, stop only on CRITICAL or a genuinely hot battery. */
+        val STANDARD = Profile(
+            limitStatus = SEVERE_STATUS, limitHeadroom = 1.0f, limitTemp = 470, limitDwellMs = 30_000L,
+            ocrStatus = CRITICAL_STATUS, ocrTemp = 500, ocrDwellMs = 30_000L,
+            stopStatus = CRITICAL_STATUS, stopTemp = 520, stopDwellMs = 60_000L,
+            instantStatus = EMERGENCY_STATUS, instantTemp = 550,
+        )
+
+        /** Default: act only near the platform's own limits (many ROMs report high thermal states early). */
+        val RELAXED = Profile(
+            limitStatus = CRITICAL_STATUS, limitHeadroom = null, limitTemp = 500, limitDwellMs = 60_000L,
+            ocrStatus = CRITICAL_STATUS, ocrTemp = 520, ocrDwellMs = 60_000L,
+            stopStatus = EMERGENCY_STATUS, stopTemp = 550, stopDwellMs = 60_000L,
+            instantStatus = SHUTDOWN_STATUS, instantTemp = 580,
+        )
+
+        const val TEMP_TAU_MS = 20_000L
+        const val HEADROOM_TAU_MS = 20_000L
+        const val SOFT_EXIT_MARGIN = 20
+        const val HEADROOM_EXIT_MARGIN = 0.15f
+        const val SOFT_EXIT_HOLD_MS = 60_000L
+        const val COOL_UNLOCK_MARGIN = 30
         const val COOL_UNLOCK_HOLD_MS = 60_000L
-        const val STRICT_UNLOCK_TEMP = 410
+        const val STRICT_UNLOCK_MARGIN = 60
         const val STRICT_UNLOCK_HOLD_MS = 180_000L
         const val RECURRENCE_WINDOW_MS = 60 * 60_000L
-        // Legacy aliases kept for compatibility.
-        const val UNLOCK_TEMP = STRICT_UNLOCK_TEMP
-        const val UNLOCK_HOLD_MS = STRICT_UNLOCK_HOLD_MS
     }
 }
 

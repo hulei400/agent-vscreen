@@ -3,7 +3,7 @@
 Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏（虚拟屏）上打开和操作别的应用，用户的主屏不受打扰，屏幕上只有一个悬浮小窗显示进度。它不依赖任何特定的 agent 软件：任何 agent 都可以通过命令行、HTTP 或 MCP 调用它。
 
 <!-- version:start -->
-- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.0.2（versionCode 81）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
+- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.0.3-beta1（versionCode 82）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
 <!-- version:end -->
 - 需要 Android 11 及以上、arm64。
 - **2.0.x**：守门人（`Gate`）托管公开本机端口并在 App 被冻结或强停后自动唤醒；特权服务（协议 19）全事务码调用方 UID 强校验与 `ExecAllowlist` 零 `sh -c` 白名单；令牌可选有效期（默认长期）与可选 10 分钟一次性接入码（`avc_...` / `POST /v2/pair/exchange`）与敏感剪贴板（`IS_SENSITIVE`）；每 agent 独立六行权限表（`Policy`）与防遮挡独立强确认页（`StrongConfirm`）；实验性公网 MCP 接入（Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 + 手机确认卡核对配对码 + 30 秒刷新容错 + `2026-07-28` HTTP 400 回退）；Shizuku 兼容分支动态发现与 Android 16/17 兼容；回复协议 v3 与闭环手势；任务中保持亮屏；完整版本记录见 [docs/CHANGELOG.zh-CN.md](docs/CHANGELOG.zh-CN.md)。
@@ -335,8 +335,8 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
   - 当系统在熄屏时拦截副屏触摸（`"blocked"`）时：按文字或 `#编号` 定位且存在对应无障碍节点的点击、长按、滚动和文字输入会自动切换为无障碍节点动作，并在步骤回执及 `steps[].via` 中标注 `via=a11y`；纯坐标点按、偏移点击、滑动、拖拽、按键与闭环手势在设置为“需要时点亮”（`wake_when_needed`）时会短暂点亮主屏至锁屏页执行（标注 `via=wake`，受频控与过热限流约束），否则返回 `INPUT_BLOCKED_SCREEN_OFF`。
   - `screen_off.keep_screen_on` 为 `{"enabled": bool, "mode": "allow_sleep"|"keep_on"|"wake_when_needed", "held": bool, "woke": n}`，其中 `enabled` 为兼容字段（等价于 `mode != "allow_sleep"`）。
 - **过热保护状态（`status.thermal` 与 `THERMAL_STOP`）**：
-  - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null}`。
-  - 默认开启“过热自动停止”时，电池达到 47.0°C 或系统热状态 ≥ 3（严重）触发两段式锁存：离开危险区后电池 < 45.0°C 且热状态 < 3 持续 60 秒即可在首页电源菜单手动恢复并进入降负载态（1 小时内再次触发则收紧为 < 41.0°C、热状态 < 2、持续 180 秒）。用户也可在 **设置 › 过热保护** 确认风险提示后关闭自动停止（保留降负载、危险区单次高优提醒与系统自带热保护）。
+  - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null, "mode": "standard"|"relaxed"|"off", "headroom": number|null, "limited": bool, "ocr_paused": bool}`。`headroom` 是系统热余量预测（1.0 = 系统自己的“严重”点），不支持时为 null。
+  - 判断以系统热状态与热余量为主，电池温度平滑后只作兜底，每档都要条件持续一段时间。宽松档（默认）在热状态 ≥ 4 或电池 ≥ 50°C 持续 60 秒降负载并暂停文字识别，热状态 ≥ 5 或电池 ≥ 55°C 持续 60 秒停止，热状态 6 或电池 ≥ 58°C 立即停止。标准档：热状态 ≥ 3、热余量 ≥ 1.0 或电池 ≥ 47°C 持续 30 秒降负载（`limited`）；热状态 ≥ 4 或电池 ≥ 50°C 持续 30 秒暂停文字识别（`ocr_paused`）；热状态 ≥ 4 或电池 ≥ 52°C 持续 60 秒停止后台任务，热状态 ≥ 5 或电池 ≥ 55°C 立即停止。停止后冷却达标持续 60 秒自动恢复（1 小时内再次触发需 180 秒），`retry_after_s` 为剩余秒数；用户也可在首页电源菜单提前恢复。**设置 › 过热保护** 可选宽松（默认）、标准或关闭（关闭需确认风险，只在达到标准档停止条件时提醒一次）。
 - **标题**：`vscreen title "在比价耳机"` 让用户在悬浮窗上看到你在做什么，最多 40 字，回合结束时清除。
 
 ## 5. 盯守和事件

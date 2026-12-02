@@ -29,7 +29,12 @@ internal object ThermalGuard {
     private const val K_LOCKED = "locked"
     private const val K_STRICT_UNLOCK = "strict_unlock"
     private const val K_LAST_RESUMED_WALL = "last_resumed_wall_ms"
-    private const val K_HARD_STOP_ENABLED = "heat_stop_enabled"
+    private const val K_HARD_STOP_ENABLED = "heat_stop_enabled" // legacy (≤ 2.0.2): false = auto-stop off
+    private const val K_MODE = "heat_mode"
+    private const val K_LAST_HOT_WALL = "last_hot_wall_ms"
+    private const val TICK_MS = 10_000L
+    private const val HEADROOM_FORECAST_S = 10
+    private const val HEADROOM_MIN_INTERVAL_MS = 2_000L
     private const val NOTE_ID_LOCK = 7910
     private const val NOTE_ID_WARN = 7911
 
@@ -39,8 +44,12 @@ internal object ThermalGuard {
     @Volatile private var ready = false
     @Volatile private var cleaning = false
     @Volatile private var persisted = false
-    private val _hardStopEnabled = MutableStateFlow(true)
-    val hardStopEnabled: StateFlow<Boolean> = _hardStopEnabled.asStateFlow()
+    @Volatile private var lastHotWrite = 0L
+    @Volatile private var headroomAt = 0L
+    @Volatile private var headroomCache: Float? = null
+    @Volatile private var ticker: android.os.Handler? = null
+    private val _mode = MutableStateFlow(HeatPolicy.DEFAULT_MODE)
+    val mode: StateFlow<HeatPolicy.Mode> = _mode.asStateFlow()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     val locked get() = policy.locked
@@ -58,13 +67,32 @@ internal object ThermalGuard {
     private fun status(ctx: Context) = runCatching { ctx.getSystemService(PowerManager::class.java)?.currentThermalStatus }
         .getOrNull()?.takeIf { it in 0..6 }
 
+    /**
+     * The platform's normalized thermal forecast (1.0 = its own SEVERE point), calibrated by the vendor across all
+     * sensors. NaN when unsupported or polled too often, so it is cached and rate-limited.
+     */
+    private fun headroom(ctx: Context): Float? {
+        val now = SystemClock.elapsedRealtime()
+        if (headroomAt != 0L && now - headroomAt < HEADROOM_MIN_INTERVAL_MS) return headroomCache
+        headroomAt = now
+        val v = runCatching { ctx.getSystemService(PowerManager::class.java)?.getThermalHeadroom(HEADROOM_FORECAST_S) }.getOrNull()
+        if (v != null && v.isFinite() && v >= 0f) headroomCache = v
+        else if (v != null && v.isNaN()) Unit // keep the last real value briefly; NaN also means "asked too soon"
+        else headroomCache = null
+        return headroomCache
+    }
+
+    private fun readMode(p: android.content.SharedPreferences): HeatPolicy.Mode =
+        HeatPolicy.Mode.of(p.getString(K_MODE, null))
+            ?: if (p.getBoolean(K_HARD_STOP_ENABLED, true)) HeatPolicy.DEFAULT_MODE else HeatPolicy.Mode.OFF
+
     fun init(ctx: Context) {
         val app = ctx.applicationContext
         appOrNull = app
         val p = prefs(app)
-        val enabled = p.getBoolean(K_HARD_STOP_ENABLED, true)
-        _hardStopEnabled.value = enabled
-        val wasLocked = p.getBoolean(K_LOCKED, false) && enabled
+        val mode = readMode(p)
+        _mode.value = mode
+        val wasLocked = p.getBoolean(K_LOCKED, false) && mode != HeatPolicy.Mode.OFF
         val wasStrict = p.getBoolean(K_STRICT_UNLOCK, false) && wasLocked
         val lastResumedWall = p.getLong(K_LAST_RESUMED_WALL, 0L)
         val monoNow = SystemClock.elapsedRealtime()
@@ -72,12 +100,17 @@ internal object ThermalGuard {
         val restoredResumedMono = if (lastResumedWall > 0L && wallNow >= lastResumedWall && (wallNow - lastResumedWall) < HeatPolicy.RECURRENCE_WINDOW_MS) {
             monoNow - (wallNow - lastResumedWall)
         } else null
+        // A lock left over from an earlier process only counts the time since the phone was last seen hot, so an
+        // app opened long after a trip is not shown as overheated (the first cool reading clears it).
+        val lastHotWall = p.getLong(K_LAST_HOT_WALL, 0L)
+        val credit = if (wasLocked && lastHotWall > 0L && wallNow >= lastHotWall) wallNow - lastHotWall else 0L
         persisted = wasLocked
         policy = HeatPolicy(
             initiallyLocked = wasLocked,
-            hardStopEnabled = enabled,
+            mode = mode,
             lastResumedAt = restoredResumedMono,
             initiallyStrictUnlock = wasStrict,
+            cooledCreditMs = credit,
         )
         val rx = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { sample(temperature(i), status(app)) }
@@ -90,6 +123,21 @@ internal object ThermalGuard {
                 sample(temperature(battery(app)), s.takeIf { it in 0..6 })
             }
         }
+        startTicker()
+    }
+
+    /** Dwell and recovery timers need time to pass between system callbacks: re-sample on a slow, non-waking tick. */
+    private fun startTicker() {
+        if (ticker != null) return
+        val t = android.os.HandlerThread("vscreen-heat").apply { start() }
+        val h = android.os.Handler(t.looper)
+        ticker = h
+        h.postDelayed(object : Runnable {
+            override fun run() {
+                quiet("heat-tick") { sampleNow() }
+                h.postDelayed(this, TICK_MS)
+            }
+        }, TICK_MS)
     }
 
     /** Called only after the background-operation store and rule receiver are initialized. */
@@ -103,31 +151,59 @@ internal object ThermalGuard {
 
     @Synchronized private fun sample(t: Int?, s: Int?) {
         val wasLimited = limited
-        val trip = policy.observe(t, s, SystemClock.elapsedRealtime())
         val app = appOrNull
-        if (locked && !persisted && app != null) {
-            persisted = prefs(app).edit()
-                .putBoolean(K_LOCKED, true)
-                .putBoolean(K_STRICT_UNLOCK, policy.strictUnlock)
-                .commit()
+        val hr = app?.let { headroom(it) }
+        val now = SystemClock.elapsedRealtime()
+        val event = policy.observe(t, s, now, hr)
+        if (locked && app != null) {
+            if (!persisted) {
+                persisted = prefs(app).edit()
+                    .putBoolean(K_LOCKED, true)
+                    .putBoolean(K_STRICT_UNLOCK, policy.strictUnlock)
+                    .putLong(K_LAST_HOT_WALL, System.currentTimeMillis())
+                    .commit()
+                lastHotWrite = now
+            } else if (policy.snapshot(now).phase == HeatPolicy.Phase.LOCKED_HOT && now - lastHotWrite >= 30_000L) {
+                prefs(app).edit().putLong(K_LAST_HOT_WALL, System.currentTimeMillis()).apply()
+                lastHotWrite = now
+            }
         }
         if (ready && !wasLimited && limited) VScreenAwake.suspendForHeat()
-        if (ready && trip) stopWork()
+        if (ready && event == HeatPolicy.Event.TRIPPED) stopWork()
+        if (event == HeatPolicy.Event.RECOVERED && app != null) onRecovered(app)
         if (policy.consumeDangerAlert()) notifyDangerWarning()
     }
 
-    @Synchronized fun setHardStopEnabled(enabled: Boolean) {
+    /** The lock cleared (automatically or by the user): make it durable and let services come back. */
+    private fun onRecovered(app: Context) {
+        prefs(app).edit()
+            .putBoolean(K_LOCKED, false)
+            .putBoolean(K_STRICT_UNLOCK, false)
+            .putLong(K_LAST_RESUMED_WALL, System.currentTimeMillis())
+            .commit()
+        persisted = false
+        app.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ID_LOCK)
+        if (ready) {
+            quiet("heat-rearm") { Wake.arm(app) }
+            quiet("heat-service") { ServiceControl.now(app) }
+        }
+    }
+
+    @Synchronized fun setMode(next: HeatPolicy.Mode) {
         val app = appOrNull
         if (app != null) sample(temperature(battery(app)), status(app))
-        _hardStopEnabled.value = enabled
-        val res = policy.setHardStopEnabled(enabled, SystemClock.elapsedRealtime())
+        _mode.value = next
+        val res = policy.setMode(next, SystemClock.elapsedRealtime())
         if (app != null) {
-            val ed = prefs(app).edit().putBoolean(K_HARD_STOP_ENABLED, enabled)
+            val ed = prefs(app).edit()
+                .putString(K_MODE, next.key)
+                .putBoolean(K_HARD_STOP_ENABLED, next != HeatPolicy.Mode.OFF)
             if (res.unlocked) {
                 ed.putBoolean(K_LOCKED, false).putBoolean(K_STRICT_UNLOCK, false)
                 persisted = false
             } else if (res.tripped) {
                 ed.putBoolean(K_LOCKED, true).putBoolean(K_STRICT_UNLOCK, policy.strictUnlock)
+                    .putLong(K_LAST_HOT_WALL, System.currentTimeMillis())
                 persisted = true
             }
             ed.commit()
@@ -139,6 +215,15 @@ internal object ThermalGuard {
                 stopWork()
             }
         }
+    }
+
+    /** Legacy switch (tests, older callers): on = default mode, off = no app-side protection. */
+    fun setHardStopEnabled(enabled: Boolean) = setMode(if (enabled) HeatPolicy.DEFAULT_MODE else HeatPolicy.Mode.OFF)
+
+    internal fun modeName(m: HeatPolicy.Mode): String = when (m) {
+        HeatPolicy.Mode.STANDARD -> tr(S.thermal_mode_standard)
+        HeatPolicy.Mode.RELAXED -> tr(S.thermal_mode_relaxed)
+        HeatPolicy.Mode.OFF -> tr(S.thermal_mode_off)
     }
 
     fun snapshot(): HeatPolicy.Snapshot {
@@ -171,10 +256,10 @@ internal object ThermalGuard {
         val tempStr = fmtC(s.tempTenths)
         val stStr = thermalStatusName(s.status)
         val unlockC = fmtC(s.unlockTempTenths)
-        val statusLimit = if (s.unlockMaxStatusExclusive <= HeatPolicy.MODERATE_STATUS) tr(S.thermal_guard_moderate) else tr(S.thermal_guard_severe)
+        val statusLimit = thermalStatusName(s.unlockMaxStatusExclusive)
         val head = tr(S.thermal_guard_overheat_protection_battery_thermal_stat, phaseLabel(s.phase), tempStr, stStr)
         return when (s.phase) {
-            HeatPolicy.Phase.READY -> head + tr(S.thermal_guard_cooling_requirements_met_resume_manually)
+            HeatPolicy.Phase.READY -> head + tr(S.thermal_guard_cooling_met_auto_resume)
             HeatPolicy.Phase.LOCKED_HOT -> head + tr(S.thermal_guard_still_in_danger_zone_and, unlockC, statusLimit)
             HeatPolicy.Phase.COOLING -> {
                 val missing = ArrayList<String>()
@@ -186,7 +271,7 @@ internal object ThermalGuard {
                 when {
                     missing.isNotEmpty() -> head + tr(S.thermal_guard_not_ready_to_resume_then, missing.joinToString("，"), s.holdMs / 1000, missing.joinToString(", "))
                     rem != null && rem > 0 -> head + tr(S.thermal_guard_temperature_and_status_are_safe, rem)
-                    else -> head + tr(S.thermal_guard_cooling_requirements_met_resume_manually)
+                    else -> head + tr(S.thermal_guard_cooling_met_auto_resume)
                 }
             }
             HeatPolicy.Phase.NORMAL -> tr(S.thermal_guard_thermal_protection_normal_battery_therma, tempStr, stStr)
@@ -202,6 +287,10 @@ internal object ThermalGuard {
             .put("status", s.status ?: JSONObject.NULL)
             .put("phase", s.phase.key)
             .put("hard_stop_enabled", s.hardStopEnabled)
+            .put("mode", s.mode.key)
+            .put("headroom", s.headroom?.let { Math.round(it * 100.0) / 100.0 } ?: JSONObject.NULL)
+            .put("limited", s.limited)
+            .put("ocr_paused", s.ocrPaused)
             .put("retry_after_s", s.retryAfterS ?: JSONObject.NULL)
     }
 
@@ -286,6 +375,7 @@ internal object ThermalGuard {
         if (!locked) return true
         val app = appOrNull ?: return false
         sample(temperature(battery(app)), status(app))
+        if (!locked) return true // the sample above may have recovered it by itself
         if (cleaning || !policy.resume(SystemClock.elapsedRealtime())) return false
         val ok = prefs(app).edit()
             .putBoolean(K_LOCKED, false)
@@ -293,7 +383,7 @@ internal object ThermalGuard {
             .putLong(K_LAST_RESUMED_WALL, System.currentTimeMillis())
             .commit()
         if (!ok) {
-            policy = HeatPolicy(initiallyLocked = true, hardStopEnabled = _hardStopEnabled.value)
+            policy = HeatPolicy(initiallyLocked = true, mode = _mode.value)
             persisted = false
             return false
         }
