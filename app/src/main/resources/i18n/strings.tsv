@@ -963,6 +963,7 @@ port_holder_user	agent	（用户 {0}）	 (user {0})
 privileged_agent_vscreen_has_no_permission	ui	Agent-VScreen 尚未获得 {0} 授权	Agent-VScreen has no {0} permission yet	Agent-VScreen にはまだ{0}の権限がありません
 privileged_as_shell	ui	（shell 身份）	 (as shell)	（shell として）
 privileged_not_started_with_root_yet	ui	还没用 root 启动：在 Agent-VScreen 首页的配置里点“用 Root 启动”	Not started with root yet: tap "Start with root" in Agent-VScreen's setup	まだ root で起動していません。Agent-VScreen の設定で「root で起動」をタップしてください
+privileged_root_on_demand_standby	ui	Root · 按需待机，agent 使用时自动启动	Root · On-demand standby, starts when an agent uses it	Root · オンデマンド待機中、エージェントが使うときに自動起動
 privileged_shizuku_or_a_compatible_fork	ui	没装 Shizuku（或其兼容分支 / Sui）：请用户安装并启动 Shizuku，或在 App 里改用 Root	Shizuku (or a compatible fork / Sui) is not installed: ask the user to install and start Shizuku, or switch to root in the app	Shizuku（または互換フォーク / Sui）がインストールされていません。Shizuku をインストールして起動するか、アプリで root に切り替えるようユーザーに依頼してください
 privileged_starting_the_screen_service_with	ui	正在用 root 启动副屏服务…（第一次会弹 root 授权框）	Starting the screen service with root… (the first time, the root manager asks)	root で画面サービスを起動中…（初回は root マネージャーが確認します）
 public_access_1_once_enabled_your_phone	ui	1. 开启后，你的手机会有一个任何人都能访问的公网地址。这个地址会出现在公开的证书日志里，可能被扫描到。没有你在手机上确认，谁也连不进来。	1. Once enabled, your phone will have a public address reachable by anyone. This address appears in public certificate logs and may be scanned. Nobody can connect without your confirmation on the phone.	1. オンにすると、端末に誰でもアクセスできる公開アドレスが付きます。このアドレスは公開の証明書ログに載り、スキャンされる可能性があります。端末で確認しない限り、誰も接続できません。

@@ -46,6 +46,8 @@ internal object InputReach {
     internal const val OBSERVED_OK_MS = 60_000L
 
     private val observed = HashMap<Int, Observed>()
+    /** Most recent clock() timestamp when the screen service reported a dropped final touch event on a display. */
+    private val lastDroppedAt = HashMap<Int, Long>()
     @Volatile internal var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
     private val cache = HashMap<CacheKey, CachedProbe>()
@@ -106,10 +108,18 @@ internal object InputReach {
         }
         val key = CacheKey(displayId, true)
         if (!force) {
-            synchronized(cache) { cache[key] }?.let {
-                // A virtual power group can fall asleep again with no main-screen broadcast.
-                if (it.result.via != "dumpsys" || clock() - it.atMs < DISPATCHER_CACHE_MS) return it.result
+            val cached = synchronized(cache) {
+                val hit = cache[key]
+                when {
+                    hit == null -> null
+                    // Respect OBSERVED_OK_MS even on cached screen-reaction probes (without requiring force=true).
+                    hit.result.via == "screen" && observedForLocked(displayId) == null -> { cache.remove(key); null }
+                    // A virtual power group can fall asleep again with no main-screen broadcast.
+                    hit.result.via == "dumpsys" && clock() - hit.atMs >= DISPATCHER_CACHE_MS -> null
+                    else -> hit.result
+                }
             }
+            if (cached != null) return cached
         }
         return probeDirect(displayId)
     }
@@ -174,11 +184,13 @@ internal object InputReach {
 
     private val nonTouchableFlags = setOf("NOT_VISIBLE", "NOT_TOUCHABLE", "NO_INPUT_CHANNEL", "DROP_INPUT")
 
-    private fun observedFor(displayId: Int): Observed? = synchronized(cache) {
+    private fun observedForLocked(displayId: Int): Observed? {
         val o = observed[displayId] ?: return null
         if ((o.reached || o.via != "injection") && clock() - o.atMs > OBSERVED_OK_MS) { observed.remove(displayId); return null }
-        o
+        return o
     }
+
+    private fun observedFor(displayId: Int): Observed? = synchronized(cache) { observedForLocked(displayId) }
 
     /**
      * What our own touch on [displayId] showed while the phone screen was off: [reached] = the app visibly reacted (or
@@ -195,19 +207,47 @@ internal object InputReach {
 
     /** The screen service's report on the final event of a gesture: dropped = the system refused to deliver it. */
     fun noteInjection(displayId: Int, dropped: Boolean) {
-        if (dropped) noteObserved(displayId, false, "injection")
+        if (dropped) {
+            synchronized(cache) { lastDroppedAt[displayId] = clock() }
+            noteObserved(displayId, false, "injection")
+        }
+    }
+
+    /** True when the screen service reported a dropped final touch event on [displayId] at or after [sinceMs]. */
+    fun wasDroppedSince(displayId: Int, sinceMs: Long): Boolean = synchronized(cache) {
+        val at = lastDroppedAt[displayId] ?: return false
+        at >= sinceMs
+    }
+
+    /**
+     * Clear positive `"ok (via screen)"` observations for [displayId] when launching another app on the same display,
+     * so an earlier app's touch success does not mask a newly launched app's dropped touches.
+     * Proven `BLOCKED` observations (both `"screen"` and `"injection"`) are preserved until expiry or screen-on.
+     */
+    fun forgetScreenOk(displayId: Int) = synchronized(cache) {
+        val o = observed[displayId]
+        if (o != null && o.via == "screen" && o.reached) {
+            observed.remove(displayId)
+            cache.keys.removeAll { it.displayId == displayId }
+        }
     }
 
     /** The phone screen came on: what was learned while it was off no longer holds. */
     fun forgetObserved() = synchronized(cache) {
         observed.clear()
+        lastDroppedAt.clear()
         cache.clear()
     }
 
     /** Invalidate cached results for [displayId], or all displays when null. */
     fun invalidate(displayId: Int? = null) = synchronized(cache) {
-        if (displayId == null) cache.clear()
-        else cache.keys.removeAll { it.displayId == displayId }
+        if (displayId == null) {
+            cache.clear()
+            lastDroppedAt.clear()
+        } else {
+            cache.keys.removeAll { it.displayId == displayId }
+            lastDroppedAt.remove(displayId)
+        }
     }
 
     /** True when the latest probe reported [Reach.BLOCKED] (for UI recommendation hints). */
@@ -229,7 +269,10 @@ internal object InputReach {
 
     internal fun resetForTest() {
         invalidate()
-        synchronized(cache) { observed.clear() }
+        synchronized(cache) {
+            observed.clear()
+            lastDroppedAt.clear()
+        }
         clock = { android.os.SystemClock.elapsedRealtime() }
         last = ProbeResult(Reach.OK, "n/a")
         interactiveProbe = { id -> VScreenRemoteDisplay.isDisplayInteractive(id) }

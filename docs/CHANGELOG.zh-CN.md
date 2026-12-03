@@ -2,6 +2,11 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.3-beta3（versionCode 84）
+
+- **Root 模式按需待机后自动恢复**（#85 由 @issoso 提交）：按需或关闭服务时，已授权的 Root 守护进程进入 `SLEEPING` 待机而不是 `IDLE`，状态不再报 `NEED_PERMISSION`；唤醒、开启服务、服务启动、connect 和 `fix` 会自动重启；切回常驻后不会再被延迟的按需停止误关。`status` 只报告待机，不启动 Root。
+- **熄屏触摸判断**（#86 由 @issoso 提交）：缓存的画面观察 60 秒过期，`launch` 后清除正向结果；只有页面/Activity 变化、全屏 25% 变化、点按位置附近（排除动画区）3% 变化或手势 18% 变化才算送达，轮播图和倒计时不再误判。系统明确丢弃或点击毫无反应时重试一次（熄屏走拦截路线；亮屏但锁定时走无障碍节点）。
+
 ## 2.0.3-beta2（versionCode 83）
 
 - **熄屏时单独唤醒副屏**（#87，#88 由 @zjc1772665101-source 提交）：“需要时点亮”模式下，触摸被拦截时先只唤醒虚拟屏自己的电源组（`IPowerManager.wakeUpWithDisplayId`），主屏保持熄灭；系统没有该接口或 0.8 秒内输入未恢复时，才回退为点亮主屏。主屏状态改为跟随 display 0。步骤标注 `via=wake_display`。特权服务协议 23。
