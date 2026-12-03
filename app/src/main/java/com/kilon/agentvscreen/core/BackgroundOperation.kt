@@ -47,6 +47,8 @@ object BackgroundOperation {
     private const val TAG = "BackgroundOperation"
     private const val PREFS = "vscreen_background_operation"
     private const val K_ENABLED = "enabled"
+    /** fork-only: the terminal page scrolls to the bottom by itself (one switch also governs the first pop). */
+    private const val K_TERM_AUTOSCROLL = "term_autoscroll"
     private const val K_PREVIEW = "show_preview"
     private const val K_ACCURATE_OCR = "accurate_ocr_enabled"
     private const val K_RECORDING = "recording_enabled"
@@ -61,6 +63,12 @@ object BackgroundOperation {
     enum class Connection { DISCONNECTED, CONNECTING, READY, ERROR }
 
     enum class Privilege { NOT_INSTALLED, NOT_RUNNING, NOT_AUTHORIZED, READY }
+
+    /** fork-only: which page the floating window shows. */
+    enum class ViewPage { SCREEN, TERMINAL }
+
+    /** fork-only: the overlay answers whether the window is docked at the side (used by the pop rules). */
+    @Volatile var dockedProvider: (() -> Boolean)? = null
 
     data class State(
         val enabled: Boolean = false,
@@ -114,6 +122,20 @@ object BackgroundOperation {
          */
         val titleText: String? = null,
         val titleSession: String? = null,
+        // ── fork-only (hulei400 v23): the floating window's terminal page ────────────────────────────────────────
+        /** The terminal page scrolls to the bottom by itself when a new command comes in. */
+        val termAutoscroll: Boolean = true,
+        /** Wall-clock ms of the last command that popped the window up on its terminal page (0 = never). */
+        val terminalPopAt: Long = 0L,
+        /** The user asked the window to dock / undock (played out by the overlay, then consumed). */
+        val dockRequested: Boolean = false,
+        val dockRequestedAt: Long = 0L,
+        val undockRequested: Boolean = false,
+        val undockRequestedAt: Long = 0L,
+        /** Wall-clock ms of the last scroll the terminal page did by itself (so a hand scroll wins for a while). */
+        val popScrollAt: Long = 0L,
+        /** Which page the floating window shows: the screen preview or the terminal. */
+        val page: ViewPage = ViewPage.SCREEN,
     ) {
         val agentTitle: String? get() = titleText?.takeIf { titleSession != null && titleSession == ownerSessionId }
     }
@@ -451,6 +473,7 @@ object BackgroundOperation {
                 miniTapToExpand = prefs.getBoolean(K_MINI_TAP_EXPAND, true),
                 accurateOcr = prefs.getBoolean(K_ACCURATE_OCR, true),
                 recording = prefs.getBoolean(K_RECORDING, true),
+                termAutoscroll = prefs.getBoolean(K_TERM_AUTOSCROLL, true),
             )
         }
         // Tracks of a previous process belong to screens that are gone.
@@ -501,6 +524,75 @@ object BackgroundOperation {
         prefs.edit().putBoolean(K_MINI_TAP_EXPAND, on).apply()
         _state.update { it.copy(miniTapToExpand = on) }
     }
+
+    // ── fork-only (hulei400 v23): the floating window's terminal page ────────────────────────────────────────────
+
+    /** The auto-scroll switch (floating window and full-screen page share it; kept in prefs across restarts). */
+    fun setTermAutoscroll(on: Boolean) {
+        prefs.edit().putBoolean(K_TERM_AUTOSCROLL, on).apply()
+        // Turning it ON makes a pending one-shot first-pop scroll moot; clear it so it cannot fire later.
+        _state.update { it.copy(termAutoscroll = on, popScrollAt = if (on) 0L else it.popScrollAt) }
+    }
+
+    /**
+     * A `vscreen shell` run is about to start: pop the window up on its terminal page so the user can watch.
+     *
+     *   1. closed with ×, or never attached yet — always pop, whatever the switch says (the first command of a task).
+     *   2. docked to the edge tab — the switch decides.
+     *   3. already up and visible — never pop; the command just runs and logs.
+     *
+     * Docking lives in the overlay, read back through [dockedProvider] (core does not import ui).
+     */
+    fun popTerminalWindow() {
+        val s = _state.value
+        val docked = dockedProvider?.invoke() ?: false
+        val now = System.currentTimeMillis()
+        val neverAttached = s.displayId == null && s.terminalPopAt == 0L
+        if (s.windowHidden || neverAttached) {
+            _state.update {
+                it.copy(
+                    terminalPopAt = now, windowHidden = false, page = ViewPage.TERMINAL,
+                    undockRequested = if (docked) true else it.undockRequested,
+                    undockRequestedAt = if (docked) now else it.undockRequestedAt,
+                    popScrollAt = if (!it.termAutoscroll) now else it.popScrollAt,
+                )
+            }
+            return
+        }
+        if (docked) {
+            if (!s.termAutoscroll) return
+            _state.update {
+                it.copy(
+                    terminalPopAt = now, windowHidden = false, page = ViewPage.TERMINAL,
+                    undockRequested = true, undockRequestedAt = now,
+                )
+            }
+            return
+        }
+    }
+
+    /** The app was moved to the main screen: fold the window into its edge tab so it does not cover that app. */
+    fun requestDockAfterMove() {
+        _state.update { if (it.dockRequested) it else it.copy(dockRequested = true, dockRequestedAt = System.currentTimeMillis()) }
+    }
+
+    /** The fold happened, or the window was unfolded by hand / by a command: the request is spent. */
+    fun clearDockRequest() {
+        _state.update { if (!it.dockRequested) it else it.copy(dockRequested = false, dockRequestedAt = 0L) }
+    }
+
+    /** The unfold happened: the request is spent. */
+    fun clearUndockRequest() {
+        _state.update { if (!it.undockRequested) it else it.copy(undockRequested = false, undockRequestedAt = 0L) }
+    }
+
+    /** The one-shot first-pop scroll was done (or mooted): the request is spent. */
+    fun clearPopScroll() {
+        _state.update { if (it.popScrollAt == 0L) it else it.copy(popScrollAt = 0L) }
+    }
+
+    /** Switch the page the floating window and the full-screen page show (one shared state). */
+    fun setPage(page: ViewPage) { _state.update { if (it.page == page) it else it.copy(page = page) } }
 
     /** Re-read Shizuku, accessibility and main-screen metrics. Cheap; call from UI. */
     fun refreshStatus() {

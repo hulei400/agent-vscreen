@@ -1,5 +1,19 @@
 package com.kilon.agentvscreen.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.text.font.FontFamily
+import android.content.ClipboardManager
+import android.content.ClipData
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.Date
+import com.kilon.agentvscreen.trPair
+import com.kilon.agentvscreen.core.VScreenTerminal
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import android.widget.Toast
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.steps
 import com.kilon.agentvscreen.tr
@@ -278,6 +292,21 @@ object Overlay {
         if (job?.isActive == true && s.displayId != null && s.showPreview && !s.windowHidden && pagesInFront.value == 0) {
             show()
         }
+    }
+
+    /**
+     * fork-only (hulei400 v23): let the window take input focus so the keyboard bridge's sink can hold it, and give
+     * it back afterwards. A normal activity window is focusable already and passes a no-op instead.
+     */
+    fun setFocusable(on: Boolean) {
+        val v = root ?: return
+        val l = lp ?: return
+        val flags = if (on) l.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        else l.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (flags == l.flags) return
+        l.flags = flags
+        runCatching { hostWm?.updateViewLayout(v, l) }
+            .onFailure { com.kilon.agentvscreen.host.AppLogger.warning("Overlay", "setFocusable: ${it.message}") }
     }
 
     fun attach(c: Context) {
@@ -1176,6 +1205,18 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
             // 1.3.0-beta18: the same height as the title pill, on the same line (rainbow).
             Row(Modifier.align(Alignment.TopEnd).padding(end = (7 * k).dp, top = (7 * k).dp), horizontalArrangement = Arrangement.spacedBy((5 * k).dp)) {
                 // 1.4.0-beta13 (test L2: the bare ↗ was not read as "full screen"): the standard full screen mark, named.
+                // fork-only: switch between the picture and the terminal page (only when there is a screen to show).
+                if (owner != null) {
+                    val pg by BackgroundOperation.state.collectAsState()
+                    PillBtn(
+                        if (pg.page == BackgroundOperation.ViewPage.TERMINAL) trPair("画面", "Screen") else trPair("终端", "Terminal"),
+                        chip, Color.White, k,
+                    ) {
+                        BackgroundOperation.setPage(
+                            if (pg.page == BackgroundOperation.ViewPage.TERMINAL) BackgroundOperation.ViewPage.SCREEN
+                            else BackgroundOperation.ViewPage.TERMINAL)
+                    }
+                }
                 RoundBtn(Icons.Filled.Fullscreen, tr(S.overlay_full_screen), chip, k) { Overlay.openFull() }
                 RoundBtn(Icons.Filled.Close, if (mode == Mode.ACTING || mode == Mode.STANDBY || mode == Mode.TAKEOVER) tr(S.overlay_hide_window) else tr(S.fullscreen_activity_close_screen),
                     chip, k) { Overlay.closeTapped() }
@@ -1283,7 +1324,11 @@ private fun PictureLayer(owner: String, k: Float, picture: (@Composable (String)
             }
         }
     }) {
-        if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
+        // fork-only: the floating window can show the terminal page instead of the picture (vscreen shell pops it).
+        val st by BackgroundOperation.state.collectAsState()
+        val termLog by VScreenTerminal.log.collectAsState()
+        if (st.page == BackgroundOperation.ViewPage.TERMINAL) TerminalView(k, termLog)
+        else if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
 
         // Gesture hint (a tap on the picture while the AI has the screen).
         var now by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
@@ -1307,6 +1352,16 @@ private fun PictureLayer(owner: String, k: Float, picture: (@Composable (String)
             Icon(Icons.Filled.PanTool, null, tint = Color.White, modifier = Modifier.offset { IntOffset(holdAt.x.roundToInt() - 24, holdAt.y.roundToInt() - 24) }.size(16.dp))
         }
     }
+}
+
+/** fork-only: a small text button (the terminal / picture tab). */
+@Composable
+private fun PillBtn(text: String, bg: Color, fg: Color, k: Float, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick)
+            .padding(horizontal = (10 * k).dp, vertical = (5 * k).dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = fg, fontSize = (11 * k).sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -1361,5 +1416,132 @@ internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
             // A navigation bar at its bottom: it reads as a phone screen, not an empty frame.
             Box(Modifier.padding(bottom = 2.dp).width(5.dp).height(1.2.dp).clip(RoundedCornerShape(1.dp)).background(Color(0xCCFFFFFF)))
         }
+    }
+}
+/**
+ * The terminal page of the floating window (Fluid Cloud): every `vscreen shell` run, in full — command, stdout,
+ * stderr, exit code — newest at the bottom. Read-only: commands are run by the agent, not typed here.
+ *
+ * The log area is registered as a control and as a scroll region, so dragging there scrolls the log instead of
+ * injecting into the screen or moving the window; the window is still moved by its title pill.
+ */
+@Composable
+private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
+    val s by BackgroundOperation.state.collectAsState()
+    val autoScroll = s.termAutoscroll
+    // r38: 开关开着时打开页面就停在最下面（initialFirstVisibleItemIndex）；关着时从最上面开始。
+    // r46: 第一次弹起（popScrollAt，有请求）也从最下面开始，哪怕开关关着——弹出来要看到最新那条命令。
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if ((autoScroll || s.popScrollAt > 0L) && entries.isNotEmpty()) entries.size - 1 else 0)
+    // r38: 开关开着时，每来一条新命令就直接滚到底部，不再判断“是否已在底部附近”。
+    // 开关打开的瞬间也会滚到底部；关着时不自动滚，由用户手动滑。
+    // r43: key 不能是 entries.size——内存日志满 50 条后 size 永远停在 50，key 不变、effect
+    // 不再触发，跑多了命令就不滚了（用户就是这么碰上的）。改成最新一条的单调 id
+    // （Entry.nextId 每条新命令 +1，满了顶掉旧条也照样变），满 50 条后照样滚到底部。
+    // r46: 开关关着时，只有第一次弹起才滚一次（popScrollAt）：弹起时这条命令的记录还没到
+    // （run 里先弹、跑完才记），所以等最新一条记录的时间 >= 弹起时间再滚——也就是这条命令
+    // 的结果到了——滚完把请求清掉，后面的命令不再滚。开关开着时 popScrollAt 不用管，
+    // 自动滚本来就会滚；这时顺带把残留的请求清掉，免得它以后开关关了又冒出来滚一次。
+    LaunchedEffect(entries.lastOrNull()?.id, autoScroll, s.popScrollAt) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        if (autoScroll) {
+            if (s.popScrollAt > 0L) BackgroundOperation.clearPopScroll()
+            listState.scrollToItem(entries.size - 1)
+            return@LaunchedEffect
+        }
+        val req = s.popScrollAt
+        if (req <= 0L) return@LaunchedEffect
+        val last = entries.lastOrNull() ?: return@LaunchedEffect
+        if (last.atMs >= req) {
+            listState.scrollToItem(entries.size - 1)
+            BackgroundOperation.clearPopScroll()
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFF0B0D14))
+            .padding(start = (10 * k).dp, end = (10 * k).dp, top = (46 * k).dp, bottom = (44 * k).dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(trPair("终端", "Terminal"), color = Color.White, fontSize = (12 * k).sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width((6 * k).dp))
+            Text(trPair("KernelSU root · uid 0", "KernelSU root · uid 0"), color = Color(0x88FFFFFF), fontSize = (10 * k).sp)
+            // r40: “长按命令复制”这段提示直接删掉（全屏页里已经有这句，浮窗上不用重复），腾出来的地方给开关。
+            Spacer(Modifier.weight(1f))
+            // r40: 自动滚到底部开关（光秃秃的开关，无文字；开=蓝底，关=灰底；点一下切换）。
+            // 最小状态（k=0.75）下尺寸不跟 k 一起缩到看不见：至少 32×20dp，圆点至少 16dp，顶栏再挤也一眼能看见、手指点得准。
+            Box(Modifier
+                .size(width = maxOf((38 * k).dp, 32.dp), height = maxOf((22 * k).dp, 20.dp))
+                .clip(RoundedCornerShape(50)).background(if (autoScroll) Color(0xFF7CC8FF) else Color(0x44FFFFFF))
+                .clickable { BackgroundOperation.setTermAutoscroll(!autoScroll) }.padding(2.dp),
+                contentAlignment = if (autoScroll) Alignment.CenterEnd else Alignment.CenterStart) {
+                Box(Modifier.size(maxOf((18 * k).dp, 16.dp)).clip(CircleShape).background(Color.White))
+            }
+        }
+        Spacer(Modifier.height((6 * k).dp))
+        if (entries.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(trPair("还没有跑过命令\n用 vscreen shell 跑", "No commands run yet\nrun one with vscreen shell"),
+                    color = Color(0x88FFFFFF), fontSize = (11 * k).sp, lineHeight = (15 * k).sp)
+            }
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(end = (8 * k).dp)) {
+                    items(entries, key = { it.id }) { e -> TerminalEntryView(e, k, collapsible = true) }
+                }
+                TerminalScrollbar(listState)
+            }
+        }
+    }
+}
+
+// 终端条目跑完的时间，和历史页 formatTime 同格式（MM-dd HH:mm:ss），不再显示耗时毫秒。
+private fun formatTime(ms: Long): String =
+    SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
+
+/**
+ * One terminal record: full text, nothing cut off (no maxLines anywhere). Long-press the command line to copy
+ * the command (not the output) to the clipboard — combinedClickable's built-in long-press haptic gives one
+ * short buzz, and a "已复制" toast confirms; a tap does nothing, so scrolling never copies by accident.
+ *
+ * `collapsible` (floating window only): output is fully folded by default — the entry shows just the command
+ * line and the exit code, plus an "展开输出 ▾" button when there is output to show; tap it to read the full
+ * output, tap again to fold. The floating window is small, so this saves a lot of space. The fullscreen
+ * terminal page calls without it and keeps the full output expanded as before.
+ */
+@Composable
+internal fun TerminalEntryView(e: VScreenTerminal.Entry, k: Float, collapsible: Boolean = false) {
+    val ctx = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    val hasOutput = e.stdout.isNotEmpty() || e.stderr.isNotEmpty()
+    val showOutput = !collapsible || expanded
+    Column(Modifier.fillMaxWidth().padding(vertical = (4 * k).dp)) {
+        Text("$ " + e.command, color = Color(0xFF7CC8FF), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                .combinedClickable(onClick = {}, onLongClick = {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("command", e.command))
+                    Toast.makeText(ctx, trPair("已复制", "Copied"), Toast.LENGTH_SHORT).show()
+                })
+                .padding(vertical = (1 * k).dp))
+        if (showOutput) {
+            if (e.stdout.isNotEmpty()) Text(e.stdout.trimEnd('\n'), color = Color(0xFFE8E8E8), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp)
+            if (e.stderr.isNotEmpty()) Text(e.stderr.trimEnd('\n'), color = Color(0xFFFF8A8A), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp)
+        }
+        if (e.exitCode != 0) Text(
+            if (e.timedOut) trPair("⏱ 超时，已终止（退出码 124，${formatTime(e.atMs)}）", "⏱ timed out, killed (exit 124, ${formatTime(e.atMs)})")
+            else trPair("退出码 ${e.exitCode}（${formatTime(e.atMs)}）", "exit ${e.exitCode} (${formatTime(e.atMs)})"),
+            color = Color(0xFFFFB347), fontSize = (10 * k).sp)
+        else Text(trPair("✓ 退出码 0（${formatTime(e.atMs)}）", "✓ exit 0 (${formatTime(e.atMs)})"),
+            color = Color(0xFF8FD694), fontSize = (10 * k).sp)
+        if (collapsible && hasOutput) {
+            val lines = (e.stdout + e.stderr).trimEnd('\n').lines().size
+            Text(
+                if (expanded) trPair("收起 ▴", "Collapse ▴")
+                else trPair("展开输出（共 $lines 行）▾", "Show output ($lines lines) ▾"),
+                color = Color(0xFF7CC8FF), fontSize = (10 * k).sp,
+                modifier = Modifier.padding(top = (2 * k).dp).clip(RoundedCornerShape(4.dp))
+                    .clickable { expanded = !expanded }.padding(vertical = (1 * k).dp))
+        }
+        Box(Modifier.fillMaxWidth().padding(top = (4 * k).dp).height(1.dp).background(Color(0x22FFFFFF)))
     }
 }

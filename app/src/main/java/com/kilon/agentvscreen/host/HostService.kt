@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.kilon.agentvscreen.api.ApiConfig
 import com.kilon.agentvscreen.api.ApiServer
@@ -22,6 +23,10 @@ import com.kilon.agentvscreen.ui.Overlay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Foreground start with the type this app declares (specialUse on 14+, none before). */
 object Fg {
@@ -160,6 +165,29 @@ class HostService : Service() {
         ensureServer(applicationContext).onChange = { renotify() }
         startGateBeat()
         Overlay.attach(applicationContext)
+        // fork-only: the terminal log (terminal-history.jsonl) outlives the process; init it here like v23 does.
+        com.kilon.agentvscreen.core.VScreenTerminalHistory.init(applicationContext)
+        // fork-only (hulei400 v23): CPU is held only for actual device work and released while idle. Not the FULL
+        // screen-off lock (VScreenPower keeps the virtual display lit); this one only keeps the CPU awake while a
+        // command runs, so a long shell/act call cannot be slept mid-way on a phone that freezes background work.
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentVScreen:MCP")
+            .apply { setReferenceCounted(false) }
+        wakeJob = scope.launch {
+            com.kilon.agentvscreen.api.Turns.runningCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collectLatest { running ->
+                    if (running) try {
+                        while (coroutineContext.isActive) {
+                            wakeLock?.acquire(120_000)
+                            kotlinx.coroutines.delay(90_000)
+                        }
+                    } finally {
+                        if (wakeLock?.isHeld == true) runCatching { wakeLock?.release() }
+                    }
+                }
+        }
         WaitingPill.attach(applicationContext)
         Presence.start(applicationContext)
         A11yHeal.maybeHeal(applicationContext, "service start")
@@ -279,6 +307,9 @@ class HostService : Service() {
     private var watchWatchdog: com.kilon.agentvscreen.core.LoopWatchdog.ExternalHandle? = null
     private var sleeperWatchdog: com.kilon.agentvscreen.core.LoopWatchdog.ExternalHandle? = null
     private var refusedBlocked = false
+    /** fork-only: held only while a command is in flight, so a long shell/act call cannot be slept mid-way. */
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wakeJob: kotlinx.coroutines.Job? = null
     @Volatile private var beatHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
 
     /** 2.0.0-beta2: periodic heartbeat to Gate off the main thread; stops when HostService is destroyed. */
@@ -367,6 +398,9 @@ class HostService : Service() {
         isAlive = false
         beatHandle?.stop(); beatHandle = null
         watch?.cancel(); sleeper?.cancel()
+        wakeJob?.cancel(); wakeJob = null
+        if (wakeLock?.isHeld == true) runCatching { wakeLock?.release() }
+        wakeLock = null
         watchWatchdog?.markStopped(); watchWatchdog = null
         sleeperWatchdog?.markStopped(); sleeperWatchdog = null
         Tailnet.stop("service destroyed")

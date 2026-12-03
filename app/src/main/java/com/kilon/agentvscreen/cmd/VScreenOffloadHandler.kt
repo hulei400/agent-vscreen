@@ -315,6 +315,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             "collect" -> collectCmd(sid, args)
             "fix" -> fix(sid, args)
             "diag" -> diagCmd(sid)
+            "shell" -> shellCmd(sid, args)
             else -> unknown(sub)
         }
     }

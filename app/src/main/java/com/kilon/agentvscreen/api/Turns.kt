@@ -6,6 +6,9 @@ import com.kilon.agentvscreen.tr
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.kilon.agentvscreen.core.BackgroundOperation
 
 /**
@@ -24,6 +27,11 @@ object Turns {
     private val quietSince = HashMap<String, Long>()
     private val doneAsked = HashSet<String>()
     private val turns = HashMap<String, Int>()
+
+    /** Commands executing right now, across sessions (0 when idle). HostService holds a PARTIAL_WAKE_LOCK while > 0.
+     *  Ported from hulei400 v23: the app must not be slept mid-command on a phone that freezes background processes. */
+    private val _runningCount = MutableStateFlow(0)
+    val runningCount: StateFlow<Int> = _runningCount.asStateFlow()
 
     init {
         BackgroundOperation.describeOwner = { sid -> describe(sid) }
@@ -62,6 +70,7 @@ object Turns {
             enders.remove(sid)?.let { main.removeCallbacks(it) }
             inFlight[sid] = (inFlight[sid] ?: 0) + 1
             BackgroundOperation.commandsInFlight = inFlight.values.sum()
+            _runningCount.value = BackgroundOperation.commandsInFlight
             quietSince.remove(sid)
             active.add(sid)
         }
@@ -77,9 +86,15 @@ object Turns {
         val now = synchronized(this) {
             val n = ((inFlight[sid] ?: 1) - 1).coerceAtLeast(0)
             // 1.4.2-beta6: a session with nothing running leaves no entry behind (one per caller ever seen, before).
-            if (n > 0) { inFlight[sid] = n; BackgroundOperation.commandsInFlight = inFlight.values.sum(); return }
+            if (n > 0) {
+                inFlight[sid] = n
+                BackgroundOperation.commandsInFlight = inFlight.values.sum()
+                _runningCount.value = BackgroundOperation.commandsInFlight
+                return
+            }
             inFlight.remove(sid)
             BackgroundOperation.commandsInFlight = inFlight.values.sum()
+            _runningCount.value = BackgroundOperation.commandsInFlight
             quietSince[sid] = SystemClock.elapsedRealtime()
             if (doneAsked.remove(sid)) true else {
                 val r = Runnable { finish(sid) }

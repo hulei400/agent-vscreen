@@ -67,6 +67,10 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) } }
 
 dependencies {
+    // fork-only: LaunchGuard (xposed/) — LSPosed loads it into system_server only.
+    // compileOnly: the framework provides the API at runtime, nothing is bundled.
+    compileOnly("de.robv.android.xposed:api:82")
+
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")

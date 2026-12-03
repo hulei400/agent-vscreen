@@ -113,6 +113,7 @@
             android:name=".host.HostService"
             android:exported="true"
             android:permission="android.permission.DUMP"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local automation server that keeps a virtual display for agent apps" />
@@ -191,5 +192,12 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- fork-only: LSPosed module declaration. This APK is both the Agent-VScreen app and the launch-guard
+             module. Enable it in LSPosed Manager with the System Framework scope, then reboot once. -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="启动保护：应用已在副屏上时，在主屏新开一份，不打扰副屏那份。" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
     </application>
 </manifest>
