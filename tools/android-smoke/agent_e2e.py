@@ -458,8 +458,15 @@ def main():
     check("second session told BUSY", r.get("code") == "BUSY", str(r.get("code")))
 
     if target:
-        el = next((e for e in els if e.get("text") == target), {})
-        session_and_control(target, el.get("x"), el.get("y"))
+        # launch --keep needs a page that stays put while the test runs. The first tappable text on the Settings home
+        # page is often the Google account picture, whose page belongs to Play services; on the emulator Play services
+        # restarts itself after a module update a few minutes after boot, the page dies and Settings comes back.
+        # Prefer a Settings page of Settings' own.
+        own = ("Network", "Connected devices", "Apps", "Notifications", "Battery", "Storage", "Sound", "Display")
+        keep_target = next((e.get("text") for e in els if e.get("tappable") and e.get("text")
+                            and any(str(e.get("text")).startswith(o) for o in own)), target)
+        el = next((e for e in els if e.get("text") == keep_target), {})
+        session_and_control(keep_target, el.get("x"), el.get("y"))
 
     r = api("release")
     check("release", r.get("ok") is True, str(r.get("code")))
