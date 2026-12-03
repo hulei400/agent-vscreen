@@ -148,7 +148,7 @@ object VScreenPerception {
     internal fun backgroundOcrGap(baseGap: Long, changeStreak: Int, commandRunning: Boolean): Long {
         if (commandRunning || changeStreak < ANIMATED_STREAK) return baseGap
         val doublings = (changeStreak - ANIMATED_STREAK + 1).coerceAtMost(4)
-        return minOf(ANIMATED_MAX_GAP_MS, maxOf(baseGap, baseGap shl doublings))
+        return maxOf(baseGap, minOf(ANIMATED_MAX_GAP_MS, baseGap shl doublings))
     }
 
     fun stop(displayId: Int) { synchronized(watchers) { watchers.remove(displayId)?.running = false } }
