@@ -31,6 +31,8 @@ object VScreenRecorder {
     private const val FULL_MS = 3 * 60_000L
     const val KEEP_MS = 10 * 60_000L
     private const val OFF_KEEP_MS = 15_000L
+    /** 2.0.3-beta2 (#83): with recording off and no command running, at most one frame a second is kept. */
+    internal const val OFF_IDLE_GAP_MS = 1_000L
     private const val MAX_BYTES = 60L * 1024 * 1024
     private const val STRICT_START_GRACE_MS = 1_500L
 
@@ -76,6 +78,13 @@ object VScreenRecorder {
     fun enabledFor(pkg: String?): Boolean = BackgroundOperation.state.value.recording &&
         (pkg == null || runCatching { VScreenMap.profile(pkg)["record"] != "false" }.getOrDefault(true))
 
+    /**
+     * 2.0.3-beta2 (#83): the shortest time between two kept frames. Off, only the last 15 s serve films, pause checks
+     * and the act report, so between commands one frame a second is enough; scaling and encoding every frame of an
+     * animated screen at full rate was a large share of the heat.
+     */
+    internal fun minGapMs(on: Boolean, commandRunning: Boolean): Long = if (on || commandRunning) MIN_GAP_MS else OFF_IDLE_GAP_MS
+
     /** A frame the perception service just looked at; stored only when it is new. Never throws. */
     fun offer(d: VScreenDisplay, frame: Bitmap, version: Long, pkg: String?) {
         offerInternal(d, frame, version, pkg, respectGap = true)
@@ -91,11 +100,13 @@ object VScreenRecorder {
         runCatching {
             val t = track(d) ?: return
             val now = System.currentTimeMillis()
+            val on = enabledFor(pkg)
+            val gap = minGapMs(on, BackgroundOperation.commandsInFlight > 0)
             val skip = synchronized(t) {
-                t.closed || (version == t.lastVersion && t.frames.isNotEmpty()) || (respectGap && now - t.lastAt < MIN_GAP_MS)
+                t.closed || (version == t.lastVersion && t.frames.isNotEmpty()) || (respectGap && now - t.lastAt < gap)
             }
             if (skip) return
-            t.on = enabledFor(pkg)
+            t.on = on
             val k = MAX_SIDE.toDouble() / maxOf(frame.width, frame.height)
             val small = if (k >= 1.0) frame else Bitmap.createScaledBitmap(frame, maxOf(1, (frame.width * k).roundToInt()), maxOf(1, (frame.height * k).roundToInt()), true)
             val f = File(t.dir, "${now}_${version}.jpg")

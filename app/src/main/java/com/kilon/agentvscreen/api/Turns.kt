@@ -61,6 +61,7 @@ object Turns {
             if (passive && sid !in active) return false
             enders.remove(sid)?.let { main.removeCallbacks(it) }
             inFlight[sid] = (inFlight[sid] ?: 0) + 1
+            BackgroundOperation.commandsInFlight = inFlight.values.sum()
             quietSince.remove(sid)
             active.add(sid)
         }
@@ -76,8 +77,9 @@ object Turns {
         val now = synchronized(this) {
             val n = ((inFlight[sid] ?: 1) - 1).coerceAtLeast(0)
             // 1.4.2-beta6: a session with nothing running leaves no entry behind (one per caller ever seen, before).
-            if (n > 0) { inFlight[sid] = n; return }
+            if (n > 0) { inFlight[sid] = n; BackgroundOperation.commandsInFlight = inFlight.values.sum(); return }
             inFlight.remove(sid)
+            BackgroundOperation.commandsInFlight = inFlight.values.sum()
             quietSince[sid] = SystemClock.elapsedRealtime()
             if (doneAsked.remove(sid)) true else {
                 val r = Runnable { finish(sid) }

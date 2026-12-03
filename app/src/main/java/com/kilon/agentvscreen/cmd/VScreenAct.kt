@@ -726,7 +726,9 @@ internal fun waitOn(
     var seen = d.version
     while (true) {
         val tick = SystemClock.elapsedRealtime()
-        d.awaitNewFrame(seen, 100, urgent = true)
+        // 2.0.3-beta2 (#83): a reaction right after an action is caught at full speed; after that the wait follows the
+        // pump's normal cadence instead of converting the whole frame ~30 times a second.
+        d.awaitNewFrame(seen, 100, urgent = tick - t0 < WAIT_URGENT_MS)
         seen = d.version
         (33 - (SystemClock.elapsedRealtime() - tick)).let { if (it > 0) Thread.sleep(it) }
         val el = SystemClock.elapsedRealtime() - t0
@@ -2121,6 +2123,8 @@ internal val TOUCH_TEST_KINDS = setOf(StepKind.TAP, StepKind.PRESS, StepKind.SWI
 
 /** How long a touch on an unproven display may take to show any change before it counts as dropped. */
 internal const val TOUCH_REACT_MS = 1_500L
+/** 2.0.3-beta2 (#83): how long a wait asks for every frame at once before following the pump's cadence. */
+internal const val WAIT_URGENT_MS = 1_500L
 
 /**
  * 2.0.2-beta3 (#48, HyperOS 3.0: with the phone screen off every injected touch was dropped while the display said it
@@ -2160,18 +2164,19 @@ internal fun inputBlockedMessage(extra: String? = null): String {
 internal fun executeWakeOrRefuse(d: VScreenDisplay, route: InputRoute.Route): String? = when (route) {
     InputRoute.Route.TOUCH -> null
     InputRoute.Route.WAKE_THEN_TOUCH -> {
-        val err = VScreenAwake.wakePhoneForInput(d)
+        val (via, err) = VScreenAwake.wakeForInput(d.displayId)
         if (err != null) throw StepRefused("INPUT_BLOCKED_SCREEN_OFF", inputBlockedMessage(err))
-        "wake"
+        via
     }
     InputRoute.Route.REFUSE -> throw StepRefused("INPUT_BLOCKED_SCREEN_OFF", inputBlockedMessage())
     InputRoute.Route.A11Y -> "a11y"
 }
 
-/** Append an informational routing note (`via=a11y` / `via=wake`) when a non-default channel was used. */
+/** Append an informational routing note when a non-default channel was used. */
 internal fun noteViaChannel(notes: Notes, via: String?) {
     when (via) {
         "a11y" -> notes += tr(S.vscreen_act_via_a11y_action_performed_via)
+        "wake_display" -> notes += tr(S.vscreen_act_via_wake_display)
         "wake" -> notes += tr(S.vscreen_act_via_wake_main_screen_temporarily)
     }
 }

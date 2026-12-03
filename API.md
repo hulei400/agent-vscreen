@@ -3,7 +3,7 @@
 Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏（虚拟屏）上打开和操作别的应用，用户的主屏不受打扰，屏幕上只有一个悬浮小窗显示进度。它不依赖任何特定的 agent 软件：任何 agent 都可以通过命令行、HTTP 或 MCP 调用它。
 
 <!-- version:start -->
-- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.0.3-beta1（versionCode 82）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
+- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.0.3-beta2（versionCode 83）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
 <!-- version:end -->
 - 需要 Android 11 及以上、arm64。
 - **2.0.x**：守门人（`Gate`）托管公开本机端口并在 App 被冻结或强停后自动唤醒；特权服务（协议 19）全事务码调用方 UID 强校验与 `ExecAllowlist` 零 `sh -c` 白名单；令牌可选有效期（默认长期）与可选 10 分钟一次性接入码（`avc_...` / `POST /v2/pair/exchange`）与敏感剪贴板（`IS_SENSITIVE`）；每 agent 独立六行权限表（`Policy`）与防遮挡独立强确认页（`StrongConfirm`）；实验性公网 MCP 接入（Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 + 手机确认卡核对配对码 + 30 秒刷新容错 + `2026-07-28` HTTP 400 回退）；Shizuku 兼容分支动态发现与 Android 16/17 兼容；回复协议 v3 与闭环手势；任务中保持亮屏；完整版本记录见 [docs/CHANGELOG.zh-CN.md](docs/CHANGELOG.zh-CN.md)。
@@ -332,7 +332,7 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
   - `vscreen done`：这一轮做完了，回合马上结束，不用等 N 分钟。
 - **熄屏输入可达性与路由（`status.screen_off`）**：
   - `screen_off.input` 为 `"ok"` / `"blocked"` / `"unknown"`（主屏亮着时为 `"ok"`），表示主屏熄灭时系统是否允许副屏接收触摸注入。
-  - 当系统在熄屏时拦截副屏触摸（`"blocked"`）时：按文字或 `#编号` 定位且存在对应无障碍节点的点击、长按、滚动和文字输入会自动切换为无障碍节点动作，并在步骤回执及 `steps[].via` 中标注 `via=a11y`；纯坐标点按、偏移点击、滑动、拖拽、按键与闭环手势在设置为“需要时点亮”（`wake_when_needed`）时会短暂点亮主屏至锁屏页执行（标注 `via=wake`，受频控与过热限流约束），否则返回 `INPUT_BLOCKED_SCREEN_OFF`。
+  - 当系统在熄屏时拦截副屏触摸（`"blocked"`）时：按文字或 `#编号` 定位且存在对应无障碍节点的点击、长按、滚动和文字输入会自动切换为无障碍节点动作，并在步骤回执及 `steps[].via` 中标注 `via=a11y`；纯坐标点按、偏移点击、滑动、拖拽、按键与闭环手势在设置为“需要时点亮”（`wake_when_needed`）时，先只唤醒副屏所在的独立显示组、主屏保持熄灭（标注 `via=wake_display`），系统不支持或 0.8 秒内未恢复时再短暂点亮主屏至锁屏页执行（标注 `via=wake`，受频控与过热限流约束），否则返回 `INPUT_BLOCKED_SCREEN_OFF`。
   - `screen_off.keep_screen_on` 为 `{"enabled": bool, "mode": "allow_sleep"|"keep_on"|"wake_when_needed", "held": bool, "woke": n}`，其中 `enabled` 为兼容字段（等价于 `mode != "allow_sleep"`）。
 - **过热保护状态（`status.thermal` 与 `THERMAL_STOP`）**：
   - `status` 与 `diag` 及 `THERMAL_STOP` 错误载荷均包含结构化对象 `thermal: {"battery_c": number|null, "status": 0..6|null, "phase": "normal"|"locked_hot"|"cooling"|"ready", "hard_stop_enabled": bool, "retry_after_s": number|null, "mode": "standard"|"relaxed"|"off", "headroom": number|null, "limited": bool, "ocr_paused": bool}`。`headroom` 是系统热余量预测（1.0 = 系统自己的“严重”点），不支持时为 null。

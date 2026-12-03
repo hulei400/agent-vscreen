@@ -47,11 +47,16 @@ object Change {
         val r = VPixels.clip(region ?: Rect(0, 0, a.width, a.height), a.width, a.height)
         if (r.width() <= 0 || r.height() <= 0) return -1.0
         var n = 0; var diff = 0
+        // 2.0.3-beta2 (#83): one row read per sampled row instead of two getPixel calls per sample.
+        val w = r.width()
+        val rowA = IntArray(w); val rowB = IntArray(w)
         var y = r.top
         while (y < r.bottom) {
+            a.getPixels(rowA, 0, w, r.left, y, w, 1)
+            b.getPixels(rowB, 0, w, r.left, y, w, 1)
             var x = r.left
             while (x < r.right) {
-                if (skip.isEmpty() || skip.none { it.contains(x, y) }) { n++; if (differs(a.getPixel(x, y), b.getPixel(x, y))) diff++ }
+                if (skip.isEmpty() || skip.none { it.contains(x, y) }) { n++; if (differs(rowA[x - r.left], rowB[x - r.left])) diff++ }
                 x += 2
             }
             y += 2
