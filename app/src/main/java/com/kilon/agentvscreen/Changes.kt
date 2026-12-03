@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 84,
+            versionName = "2.0.3-beta3",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "Root 模式按需待机后自动恢复",
+                    "按需模式下 Root 服务空闲停止后进入待机，agent 下次使用或切回常驻时自动用 Root 重新启动，不再显示“Root 尚未就绪”。",
+                    "Root mode resumes after on-demand standby",
+                    "In on-demand mode, the Root service goes to standby when idle and starts again with Root on the next agent request or when switched back to always running, instead of showing \"Not started with root yet\".",
+                    null),
+                Item(Kind.IMPROVED, Audience.BOTH, "熄屏触摸判断更准确",
+                    "熄屏时判断触摸是否送达，不再把轮播图、倒计时等自动动画当成点击生效；切换应用后重新判断；系统明确丢弃触摸，或锁屏时点击没有任何反应，会改用无障碍节点重试一次（via=a11y）。",
+                    "More accurate screen-off touch checks",
+                    "With the phone screen off, auto-playing banners and countdowns no longer count as a tap taking effect; the check starts over after switching apps; when the system reports a touch dropped, or a tap shows no reaction while the phone is locked, it is retried once through accessibility (via=a11y).",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 83,
             versionName = "2.0.3-beta2",
             items = listOf(

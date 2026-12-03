@@ -33,7 +33,7 @@ object Setup {
                 Privileged.isReady() || Privileged.isRootSleeping(),
                 when {
                     Privileged.isReady() -> pv.label
-                    Privileged.isRootSleeping() -> tr(S.tailnet_on_demand_standby)
+                    Privileged.isRootSleeping() -> tr(S.privileged_root_on_demand_standby)
                     else -> Privileged.notReadyHint()
                 },
             )

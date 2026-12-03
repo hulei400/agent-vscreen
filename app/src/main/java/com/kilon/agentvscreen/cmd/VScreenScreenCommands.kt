@@ -53,13 +53,6 @@ private fun fixWhat(code: String): String? = when (code) {
 // ── status / state ────────────────────────────────────────────────────
 
 internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): NativeOffloadResult {
-    if (com.kilon.agentvscreen.host.Privileged.via == com.kilon.agentvscreen.host.Privileged.Via.ROOT &&
-        com.kilon.agentvscreen.host.RootBackend.canAutoStart()
-    ) {
-        com.kilon.agentvscreen.host.RootBackend.remember(context)
-        com.kilon.agentvscreen.host.RootBackend.awaitBinder()
-        BackgroundOperation.refreshStatus()
-    }
     // After an app restart the screen may still live in the Shizuku service: adopt it now.
     if (sid != null && BackgroundOperation.state.value.let { it.enabled && it.displayId == null && !it.needsExplicitReconnect }) {
         com.kilon.agentvscreen.host.quiet("VScreenScreenCommands:55") { BackgroundOperation.acquire(sid, create = false) }

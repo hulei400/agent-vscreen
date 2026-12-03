@@ -295,10 +295,15 @@ class V202Beta3InputReachTest {
             chooseNoReactionRecovery(true, screenOk, StepKind.TAP, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = true),
         )
 
-        // Screen on + zero reaction (e.g. lock screen / HyperOS virtual display touch ignored) -> a11y fallback for element actions.
+        // Screen on but locked + zero reaction (the keyguard filters touches on other displays) -> a11y fallback.
         for (k in A11Y_FALLBACK_KINDS) {
             assertEquals(
                 NoReactionRecovery.A11Y_FALLBACK,
+                chooseNoReactionRecovery(false, naOk, k, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false, keyguardLocked = true),
+            )
+            // Unlocked: touch works, and a tap that showed nothing may still have acted; never repeat it.
+            assertEquals(
+                NoReactionRecovery.NONE,
                 chooseNoReactionRecovery(false, naOk, k, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
             )
         }

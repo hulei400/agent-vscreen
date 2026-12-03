@@ -2,6 +2,11 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.3-beta3 (versionCode 84)
+
+- **Root mode resumes after on-demand standby** (#85 by @issoso): an on-demand or service-off stop puts an authorized Root daemon in a `SLEEPING` phase instead of `IDLE`, so status no longer reports `NEED_PERMISSION`; wake, turn-on, service start, connect and `fix` restart it; a delayed on-demand shutdown no longer fires after switching back to Always running. `status` reports standby and does not start Root.
+- **Screen-off touch checks** (#86 by @issoso): cached screen observations expire after 60 s and a positive one is forgotten on `launch`; a touch counts as reached only on a page/activity change, a 25% whole-screen change, a 3% change around the tap point (outside moving areas) or an 18% change for gestures, so carousels and countdowns no longer pass. An explicitly dropped touch or a zero-reaction tap is retried once (screen off: on the blocked route; phone on but locked: through an accessibility node action).
+
 ## 2.0.3-beta2 (versionCode 83)
 
 - **Wake only the background screen while the phone is off** (#87, #88 by @zjc1772665101-source): in Wake when needed mode, a blocked touch first wakes only the virtual display's own power group (`IPowerManager.wakeUpWithDisplayId`), so the main screen stays off; the main-screen wake lock is the fallback where the system lacks the API or input does not recover within 0.8 s. Main-screen state now follows display 0. Steps report `via=wake_display`. Service protocol 23.

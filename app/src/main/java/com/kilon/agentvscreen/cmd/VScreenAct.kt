@@ -1433,6 +1433,9 @@ internal fun VScreenOffloadHandler.runSegment(
                     timeoutCode = probe.timeoutCode(),
                     noReaction = probe.noReaction,
                     alreadyTestedTouch = touchTest,
+                    keyguardLocked = runCatching {
+                        context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+                    }.getOrDefault(false),
                 )
                 if (recovery != NoReactionRecovery.NONE) {
                     val retryProbe = Probe(this, d, conds, afterAction = true)
@@ -2192,8 +2195,10 @@ internal enum class NoReactionRecovery { NONE, SCREEN_OFF_RETRY, A11Y_FALLBACK }
  * Pure policy for recovering when a direct touch timed out with zero visual or accessibility reaction.
  * - Screen off + screen-observed OK (never overriding dumpsys InputDispatcher OK): downgrade InputReach to BLOCKED and
  *   retry once on the blocked route (accessibility, waking the screen, or INPUT_BLOCKED_SCREEN_OFF).
- * - Screen on (e.g. lock screen / secondary-display touch filtering): try a verified accessibility node action once for
- *   element tap/press or scroll without waking the phone or injecting another raw touch.
+ * - Screen on but locked (the keyguard can filter touches on other displays): try a verified accessibility node action
+ *   once for element tap/press or scroll without waking the phone or injecting another raw touch. With the phone
+ *   unlocked, touch works; a tap that showed nothing may still have acted (a slow or invisible effect), and repeating it
+ *   could do it twice, so nothing is retried.
  */
 internal fun chooseNoReactionRecovery(
     screenOff: Boolean,
@@ -2203,6 +2208,7 @@ internal fun chooseNoReactionRecovery(
     timeoutCode: String,
     noReaction: Boolean,
     alreadyTestedTouch: Boolean,
+    keyguardLocked: Boolean = false,
 ): NoReactionRecovery {
     if (timeoutCode != "STEP_MISSED" || !noReaction || usedVia != null) return NoReactionRecovery.NONE
     if (screenOff) {
@@ -2212,7 +2218,7 @@ internal fun chooseNoReactionRecovery(
         }
         return NoReactionRecovery.NONE
     }
-    return if (stepKind in A11Y_FALLBACK_KINDS) NoReactionRecovery.A11Y_FALLBACK else NoReactionRecovery.NONE
+    return if (keyguardLocked && stepKind in A11Y_FALLBACK_KINDS) NoReactionRecovery.A11Y_FALLBACK else NoReactionRecovery.NONE
 }
 
 /**
