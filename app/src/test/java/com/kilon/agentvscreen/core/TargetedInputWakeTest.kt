@@ -145,6 +145,13 @@ class TargetedInputWakeTest {
         assertTrue(result.error.orEmpty().endsWith("within 2 s"))
     }
 
+    @Test
+    fun plainScreenOffProbeIgnoresTheWindowCheck() {
+        // Outside the wait after a targeted wake, a transition with no touchable window is not "blocked".
+        InputReach.dumpsysRunner = { dispatcher(blocked = false, window = "NOT_TOUCHABLE (0x8)", region = "<empty>") }
+        assertEquals(InputReach.Reach.OK, InputReach.probe(displayId, force = true))
+    }
+
     private fun dispatcher(blocked: Boolean, window: String? = null, region: String = "<empty>"): ShizukuManager.ProcessResult {
         val input = "Display not interactive: {0${if (blocked) ", $displayId" else ""}}"
         val windows = window?.let { "\n  0: name=Settings, id=4, displayId=$displayId, inputConfig=$it, touchableRegion=$region," }.orEmpty()

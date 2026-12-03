@@ -52,6 +52,8 @@ object VScreenPerception {
         @Volatile var ocrMs = 0L
         @Volatile var ocrEngine: String = VScreenOcr.ENGINE
         @Volatile var blankSince = 0L
+        /** 2.0.3-beta2 (#83): background readings in a row that found the picture changed again (an animated screen). */
+        var changeStreak = 0
         /** 1.3: which cells keep moving on their own (video, carousel); fed with every frame. */
         @Volatile var motion: MotionTrack? = null
         var prevTiny: android.graphics.Bitmap? = null
@@ -130,6 +132,23 @@ object VScreenPerception {
             }
                 .apply { isDaemon = true; name = "vscreen-perception-${d.displayId}"; priority = Thread.MIN_PRIORITY; start() }
         }
+    }
+
+    /** Readings in a row on a changing picture before background reading backs off. */
+    internal const val ANIMATED_STREAK = 3
+    /** The longest background gap on an animated screen while no command runs. */
+    internal const val ANIMATED_MAX_GAP_MS = 8_000L
+
+    /**
+     * 2.0.3-beta2 (#83): on a screen that never stops changing (a game, an animation, a video) every background reading
+     * found a "new" picture, so reading ran back to back for minutes after the last command. While a command runs the
+     * base gap holds; between commands the gap doubles per reading up to [ANIMATED_MAX_GAP_MS]. A command that needs
+     * fresh words asks for them ([forceOcr]) and is not slowed.
+     */
+    internal fun backgroundOcrGap(baseGap: Long, changeStreak: Int, commandRunning: Boolean): Long {
+        if (commandRunning || changeStreak < ANIMATED_STREAK) return baseGap
+        val doublings = (changeStreak - ANIMATED_STREAK + 1).coerceAtMost(4)
+        return minOf(ANIMATED_MAX_GAP_MS, maxOf(baseGap, baseGap shl doublings))
     }
 
     fun stop(displayId: Int) { synchronized(watchers) { watchers.remove(displayId)?.running = false } }
@@ -412,8 +431,12 @@ object VScreenPerception {
             val uniform = VScreenActivity.uniform(fv.first)
             if (uniform) { if (w.blankSince == 0L) w.blankSince = now } else w.blankSince = 0L
             val forced = w.forceOcr
-            val gap = maxOf(1_000L, w.ocrMs * 2)
+            val baseGap = maxOf(1_000L, w.ocrMs * 2)
+            // A screen that settled ends an animation streak; one that keeps changing backs off while no command runs.
+            if (!changedSinceOcr && now - lastOcr >= baseGap) w.changeStreak = 0
+            val gap = backgroundOcrGap(baseGap, w.changeStreak, BackgroundOperation.commandsInFlight > 0)
             if (!w.ocrRunning && !isOcrPaused(d.displayId) && (forced || (now - lastOcr >= gap && (changedSinceOcr || now - lastOcr >= 5_000L)))) {
+                w.changeStreak = if (!forced && changedSinceOcr) w.changeStreak + 1 else 0
                 val frameCopy = runCatching { fv.first.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
                 if (frameCopy != null) {
                     lastOcr = now; w.forceOcr = false; changedSinceOcr = false; w.ocrRunning = true

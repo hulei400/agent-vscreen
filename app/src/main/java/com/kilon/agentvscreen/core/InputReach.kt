@@ -141,7 +141,10 @@ internal object InputReach {
         if (dump != null && dump.exitCode == 0) {
             val nonInteractive = parseNonInteractive(dump.stdout)
             if (nonInteractive != null) {
-                val blocked = displayId in nonInteractive || hasTouchableWindow(dump.stdout, displayId) == false
+                // The window check only gates the short wait after a targeted wake; elsewhere a transition with no
+                // touchable window yet must not read as "blocked" and refuse a coordinate gesture.
+                val blocked = displayId in nonInteractive ||
+                    (dispatcherTimeoutMs != null && hasTouchableWindow(dump.stdout, displayId) == false)
                 return ProbeResult(if (blocked) Reach.BLOCKED else Reach.OK, "dumpsys")
             }
         }

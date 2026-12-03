@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 83,
+            versionName = "2.0.3-beta2",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "熄屏时单独唤醒副屏",
+                    "“需要时点亮”模式下，手机熄屏且系统拦截副屏触摸时，先只唤醒副屏所在的显示组，主屏保持熄灭；系统不支持时才短暂点亮主屏。步骤回执标注 via=wake_display。",
+                    "Wake only the background screen while the phone is off",
+                    "In Wake when needed mode, when the phone screen is off and the system blocks touch on the background screen, only the background screen's display group is woken and the main screen stays off; the main screen is lit briefly only where the system does not support this. Steps are marked via=wake_display.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "动画和游戏画面发热更少",
+                    "画面持续变化且没有命令在执行时，后台文字识别逐步放慢（最长 8 秒一次）；后台录屏关闭时，命令之间每秒最多保存一帧；等待画面变化时只在开头 1.5 秒逐帧检查。",
+                    "Less heat on animated and game screens",
+                    "When the picture keeps changing and no command is running, background text recognition slows down step by step (at most once every 8 s); with background recording off, at most one frame a second is kept between commands; waits check every frame only for their first 1.5 s.",
+                    Route.Thermal),
+            ),
+        ),
+        Release(
             versionCode = 82,
             versionName = "2.0.3-beta1",
             items = listOf(

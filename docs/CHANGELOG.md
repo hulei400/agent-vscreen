@@ -2,6 +2,11 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.3-beta2 (versionCode 83)
+
+- **Wake only the background screen while the phone is off** (#87, #88 by @zjc1772665101-source): in Wake when needed mode, a blocked touch first wakes only the virtual display's own power group (`IPowerManager.wakeUpWithDisplayId`), so the main screen stays off; the main-screen wake lock is the fallback where the system lacks the API or input does not recover within 0.8 s. Main-screen state now follows display 0. Steps report `via=wake_display`. Service protocol 23.
+- **Less heat on animated and game screens** (#83): background OCR backs off on a picture that never settles while no command runs (up to one reading every 8 s); with background recording off, at most one frame a second is kept between commands; waits ask for every frame only in their first 1.5 s; frame comparison reads rows instead of single pixels.
+
 ## 2.0.3-beta1 (versionCode 82)
 
 - **Thermal protection no longer stops on ordinary warmth**: the policy follows Android's own thermal status and thermal headroom first, with a smoothed battery temperature only as a safety net; every tier needs its condition to last (30–60 s) and leaves with a margin, so brief warmth or a single vendor "severe" report does nothing. Relaxed (default) throttles and pauses OCR only at critical status / 50 °C and stops at emergency or 55 °C held 60 s (immediately at shutdown / 58 °C); Standard throttles at severe status / 100% thermal load / 47 °C and stops at critical or 52 °C held 60 s. The stop clears by itself after 60 s cool (180 s after a repeat within 1 hour); a lock persisted by an earlier run only counts time since the phone was last hot. Settings › Thermal protection: Relaxed / Standard / Off; `thermal` adds `mode`, `headroom`, `limited`, `ocr_paused`.

@@ -186,7 +186,10 @@ object VScreenAwake {
         if (!canWakeAlone(d)) return tr(S.vscreen_awake_the_screen_is_asleep_state, stateName(st)) + keepScreenHint()
         require(d.displayId != Display.DEFAULT_DISPLAY) { "VScreenAwake must never run input on display 0" }
         if (!wakeBudget.allow(SystemClock.elapsedRealtime())) return tr(S.vscreen_awake_repeated_display_wake_suppressed)
-        val ok = wakeDisplayFn(d.displayId) || (!screenOff && runCatching {
+        // Prefer waking only the display's own power group. The key event can light the main screen, so with the phone
+        // screen off it is the fallback only where the user allowed that ("wake when needed").
+        val keyAllowed = !screenOff || VScreenStore.phoneScreenMode.value == VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED
+        val ok = wakeDisplayFn(d.displayId) || (keyAllowed && runCatching {
             VScreenShell.run(arrayOf("input", "-d", d.displayId.toString(), "keyevent", "KEYCODE_WAKEUP"), 4_000L).exitCode == 0
         }.getOrDefault(false))
         val t0 = SystemClock.elapsedRealtime()

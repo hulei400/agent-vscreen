@@ -611,6 +611,12 @@ object BackgroundOperation {
     /** v0.5: the live background screen (null when none). */
     fun currentDisplay(): VScreenDisplay? = display?.takeIf { !it.released }
 
+    /**
+     * 2.0.3-beta2 (#83): agent commands running right now, over all sessions (kept by [com.kilon.agentvscreen.api.Turns]).
+     * Zero while an agent is thinking between commands: background work (recording, reading) may slow down then.
+     */
+    @Volatile var commandsInFlight: Int = 0
+
     /** v0.5: work is pending on the background screen — the owner's chat turn is running, or a watch holds it. */
     /** 2.0.0: an agent's chat turn owns the screen right now (not a watch between turns, not the user's takeover). */
     fun agentTurnActive(): Boolean {
