@@ -289,7 +289,7 @@ object Overlay {
     /** 2.0.0-beta8 (G.3): synchronously show the overlay on the main thread right before a full-screen page finishes. */
     fun showNowIfEligible() {
         val s = BackgroundOperation.state.value
-        if (job?.isActive == true && s.displayId != null && s.showPreview && !s.windowHidden && pagesInFront.value == 0) {
+        if (job?.isActive == true && (s.displayId != null || s.terminalPopAt > 0L) && s.showPreview && !s.windowHidden && pagesInFront.value == 0) {
             show()
         }
     }
@@ -311,9 +311,12 @@ object Overlay {
 
     fun attach(c: Context) {
         ctx = c.applicationContext
+        // fork-only: core asks the overlay whether the window is folded to the edge tab (the pop rules depend on it).
+        BackgroundOperation.dockedProvider = { docked.value }
         job?.cancel()
         job = scope.launch {
-            combine(BackgroundOperation.state.map { it.displayId != null && it.showPreview && !it.windowHidden }.distinctUntilChanged(), pagesInFront.map { it > 0 }.distinctUntilChanged()) { up, full -> up to full }
+            // fork-only: a shell run with no screen still pops the window, on its terminal page (terminalPopAt).
+            combine(BackgroundOperation.state.map { (it.displayId != null || it.terminalPopAt > 0L) && it.showPreview && !it.windowHidden }.distinctUntilChanged(), pagesInFront.map { it > 0 }.distinctUntilChanged()) { up, full -> up to full }
                 .distinctUntilChanged().collect { (up, full) ->
                     AppLogger.info("Overlay", when { !up -> "no screen / preview off / closed by the user: hide"; full -> "full-screen page in front: hide"; else -> "screen up: show" })
                     if (up && !full) show() else hide()
@@ -1041,7 +1044,11 @@ private val CHIP_H = 24.dp
 internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (@Composable (String) -> Unit)? = null) {
     val live by BackgroundOperation.state.collectAsState()
     val s = fixed ?: live
-    val owner = s.ownerSessionId ?: return
+    // fork-only: the terminal page's entries (only composed when the terminal page is showing).
+    val termLog by VScreenTerminal.log.collectAsState()
+    // fork-only: no owner session (no screen) is not a reason to render nothing — the window can still show the
+    // terminal page, popped up by a shell command. Everything that needs a screen is guarded below.
+    val owner = s.ownerSessionId
     val mode = modeOf(s)
     val waiting = pendingAsks()
     // 1.4.0-beta10: a lesson waiting to be saved is a card too (it replaces the question it answers).
@@ -1064,7 +1071,7 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
 
     var left by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(owner, mode) {
-        while (true) { left = Turns.leftMs(owner) ?: -1L; delay(1000) }
+        while (true) { left = owner?.let { Turns.leftMs(it) } ?: -1L; delay(1000) }
     }
     // 1.3.0-beta14: a lesson is recorded wherever the user is (this window or the full screen page).
     val teachN = (lesson as? com.kilon.agentvscreen.cmd.Lesson.Recording)?.steps
@@ -1098,7 +1105,8 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
                 Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(Palette.ink)
                     .then(if (s.miniShowControls) Modifier.tapOrEat { if (s.miniTapToExpand) Overlay.fromMini() } else Modifier),
             ) {
-                if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
+                // fork-only: the mini window needs a screen; without one there is nothing to shrink.
+                if (owner != null) { if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize()) }
                 if (s.miniShowControls) {
                     Box(Modifier.fillMaxWidth().height((32 * mk).dp).background(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent))))
                 }
@@ -1152,7 +1160,9 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
         Box(Modifier.width(w).height(h).glowBorder(mode, corner, pad = PAD - 1.dp)) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(Palette.ink)) {
                 // The picture: the only layer whose fingers reach the background screen.
-                PictureLayer(owner, k, picture)
+                // fork-only: without a screen the window shows the terminal page instead (a shell run pops it up).
+                if (owner == null) TerminalView(k, termLog)
+                else PictureLayer(owner, k, picture)
                 if (mine != null) Column(
                     Modifier.fillMaxSize().eatTouches().background(Palette.ink).padding((12 * k).dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -1245,7 +1255,7 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
             if (showing) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().eatTouches().glassDark(RoundedCornerShape((18 * k).dp))
                 .padding(horizontal = (12 * k).dp, vertical = (11 * k).dp)
                 .onSizeChanged { sz -> if (sz.height.toFloat() != Overlay.cardH.floatValue) { Overlay.cardH.floatValue = sz.height.toFloat() }; Overlay.fitGroup() }) {
-                LessonStrip(owner, k, withHead = true, onSay = { Surface.openLive(octx, say = true) })
+                if (owner != null) LessonStrip(owner, k, withHead = true, onSay = { Surface.openLive(octx, say = true) })
             }
             else if (asking == null && rv != null) ReviewQuick(rv, k, Modifier.fillMaxWidth()
                 .onSizeChanged { sz -> if (sz.height.toFloat() != Overlay.cardH.floatValue) { Overlay.cardH.floatValue = sz.height.toFloat() }; Overlay.fitGroup() })
