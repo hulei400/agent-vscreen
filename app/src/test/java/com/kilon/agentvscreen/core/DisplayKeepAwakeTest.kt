@@ -238,4 +238,42 @@ class DisplayKeepAwakeTest {
         assertEquals(Display.STATE_ON, displayState)
         assertEquals("ensureDisplay calls keepDisplayAwake once; keeperStep must not duplicate it", 1, keepCalls)
     }
+
+    @Test
+    fun heartbeatOnlyWhileThePhoneIsLocked() {
+        var keepCalls = 0
+        VScreenAwake.stateOfFn = { Display.STATE_ON }
+        VScreenAwake.keepDisplayAwakeFn = { keepCalls++; true }
+
+        // Phone on and unlocked: the group follows the user's own timeout, no 5 s heartbeat.
+        VScreenAwake.setScreenOffForTest(false)
+        VScreenAwake.keyguardLockedFn = { false }
+        assertNull(VScreenAwake.ensureDisplay(displayId, ownGroupFlags, released = false, parked = false))
+        assertEquals(VScreenAwake.CHECK_MS, VScreenAwake.keeperStep(displayId, ownGroupFlags, released = false, parked = false))
+        assertEquals(0, keepCalls)
+
+        // Screen on but keyguard showing: the 10 s override applies, so the heartbeat runs.
+        VScreenAwake.keyguardLockedFn = { true }
+        assertEquals(VScreenAwake.KEEP_AWAKE_MS, VScreenAwake.keeperStep(displayId, ownGroupFlags, released = false, parked = false))
+        assertEquals(1, keepCalls)
+    }
+
+    @Test
+    fun targetedWakesAreLooselyCapped() {
+        var displayState = Display.STATE_OFF
+        var targetedWakes = 0
+        var keyWakes = 0
+        VScreenAwake.stateOfFn = { displayState }
+        VScreenAwake.wakeDisplayFn = { targetedWakes++; displayState = Display.STATE_ON; true }
+        VScreenAwake.keyWakeFn = { keyWakes++; false }
+
+        // A display that falls asleep every 3 s: ten targeted wakes in two minutes are fine, the eleventh is not.
+        repeat(11) {
+            displayState = Display.STATE_OFF
+            now += 3_000L
+            VScreenAwake.ensureDisplay(displayId, ownGroupFlags, released = false, parked = false)
+        }
+        assertEquals(10, targetedWakes)
+        assertEquals(1, keyWakes)
+    }
 }

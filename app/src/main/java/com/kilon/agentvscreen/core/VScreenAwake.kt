@@ -34,6 +34,12 @@ import org.json.JSONObject
 object VScreenAwake {
     private val wakeBudget = com.kilon.agentvscreen.host.WakeBudget()
     private val phoneWakeBudget = com.kilon.agentvscreen.host.WakeBudget()
+    /**
+     * Targeted wakes light only the display's own power group, but each one still turns the system interactive and
+     * sends SCREEN_ON to every app. Normally the 5 s keep-awake heartbeat makes them rare; this loose cap stops a
+     * display that keeps falling asleep from turning into a broadcast storm.
+     */
+    private val targetedWakeBudget = com.kilon.agentvscreen.host.WakeBudget(max = 10, windowMs = 120_000L, minGapMs = 3_000L)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     internal fun suspendForHeat() {
@@ -165,6 +171,14 @@ object VScreenAwake {
 
     private fun needsAwake(): Boolean = needsAwakeFn?.invoke() ?: BackgroundOperation.needsAwake()
 
+    /**
+     * The keyguard's 10 s timeout override only applies while the phone is locked (or its screen is off), so the
+     * per-display heartbeat runs only then; with the phone unlocked the group follows the user's own timeout.
+     */
+    private fun phoneLocked(): Boolean = screenOff || (keyguardLockedFn?.invoke() ?: runCatching {
+        appContext?.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+    }.getOrDefault(false))
+
     private fun isMainInteractive(ctx: Context): Boolean = isInteractiveFn?.invoke(ctx) ?: when (
         ctx.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.state
     ) {
@@ -210,7 +224,7 @@ object VScreenAwake {
         // ON is sufficient for frames. Input reachability is checked separately by the touch router.
         if (st == Display.STATE_ON) {
             // While locked, Keyguard overrides PowerManager's timeout to 10 s globally; refresh our own power group.
-            if (active && canWakeAloneFlags(flags) && displayId != Display.DEFAULT_DISPLAY) {
+            if (active && canWakeAloneFlags(flags) && displayId != Display.DEFAULT_DISPLAY && phoneLocked()) {
                 keepDisplayAwakeFn(displayId)
             }
             return null
@@ -226,7 +240,8 @@ object VScreenAwake {
         val targetedAllowed = lastTargetedWakeFailMs == Long.MIN_VALUE || now - lastTargetedWakeFailMs >= TARGET_WAKE_FAIL_COOLDOWN_MS
         var on = false
         var targetedAttempted = false
-        if (targetedAllowed && wakeDisplayFn(displayId)) {
+        val targetedOk = targetedAllowed && targetedWakeBudget.allow(now)
+        if (targetedOk && wakeDisplayFn(displayId)) {
             targetedAttempted = true
             on = awaitDisplayOn(displayId)
             if (!on) lastTargetedWakeFailMs = monoClockMs()
@@ -236,7 +251,7 @@ object VScreenAwake {
             if (keyAllowed) {
                 if (!wakeBudget.allow(monoClockMs())) return tr(S.vscreen_awake_repeated_display_wake_suppressed)
                 if (keyWakeFn(displayId)) on = awaitDisplayOn(displayId)
-            } else if (!targetedAttempted && !targetedAllowed) {
+            } else if (!targetedAttempted && !targetedOk) {
                 return tr(S.vscreen_awake_repeated_display_wake_suppressed)
             }
         }
@@ -246,7 +261,7 @@ object VScreenAwake {
         // 2.0.2-beta3 (#48): logs are English; what agents read is put in their language when they read it.
         AppLogger.info(TAG, "display $displayId: ${w.time} ${if (on) "woken" else "wake failed"} (was ${w.was}${if (screenOff) ", phone screen off" else ""})")
         if (on) {
-            lastKeepAwakeOk = keepDisplayAwakeFn(displayId)
+            lastKeepAwakeOk = phoneLocked() && keepDisplayAwakeFn(displayId)
             onWoken()
         }
         return if (on) tr(S.vscreen_awake_the_screen_had_gone_to, stateName(st), if (screenOff) "，手机熄屏中" else "", if (screenOff) ", phone screen off" else "") else tr(S.vscreen_awake_the_screen_is_asleep_and, stateName(st))
@@ -280,7 +295,7 @@ object VScreenAwake {
         if (displayId == null || released || parked) return CHECK_MS
         val ownGroup = canWakeAloneFlags(flags) && displayId != Display.DEFAULT_DISPLAY
         if (stateOfDisplay(displayId) == Display.STATE_ON) {
-            lastKeepAwakeOk = ownGroup && keepDisplayAwakeFn(displayId)
+            lastKeepAwakeOk = ownGroup && phoneLocked() && keepDisplayAwakeFn(displayId)
             return if (lastKeepAwakeOk) KEEP_AWAKE_MS else CHECK_MS
         }
         lastKeepAwakeOk = false
@@ -373,6 +388,7 @@ object VScreenAwake {
     @Volatile internal var keepDisplayAwakeFn: (Int) -> Boolean = VScreenRemoteDisplay::keepDisplayAwake
     @Volatile internal var stateOfFn: ((Int) -> Int?)? = null
     @Volatile internal var needsAwakeFn: (() -> Boolean)? = null
+    @Volatile internal var keyguardLockedFn: (() -> Boolean)? = null
     @Volatile internal var keyWakeFn: (Int) -> Boolean = ::defaultKeyWake
     @Volatile internal var monoClockMs: () -> Long = { SystemClock.elapsedRealtime() }
     @Volatile internal var sleepFn: (Long) -> Unit = { Thread.sleep(it) }
@@ -448,7 +464,7 @@ object VScreenAwake {
         }
         val ctx = appContext ?: return InputWake(error = tr(S.vscreen_awake_service_not_initialized_cannot_wake))
         val start = monoClockMs()
-        if (wakeDisplayFn(displayId)) {
+        if (targetedWakeBudget.allow(start) && wakeDisplayFn(displayId)) {
             val deadline = monoClockMs() + TARGET_WAKE_TIMEOUT_MS
             while (true) {
                 val remaining = deadline - monoClockMs()
@@ -546,6 +562,7 @@ object VScreenAwake {
         keepDisplayAwakeFn = VScreenRemoteDisplay::keepDisplayAwake
         stateOfFn = null
         needsAwakeFn = null
+        keyguardLockedFn = null
         keyWakeFn = ::defaultKeyWake
         monoClockMs = { SystemClock.elapsedRealtime() }
         sleepFn = { Thread.sleep(it) }
@@ -554,6 +571,7 @@ object VScreenAwake {
         lastTargetedWakeFailMs = Long.MIN_VALUE
         lastKeepAwakeOk = false
         wakeBudget.reset()
+        targetedWakeBudget.reset()
         phoneWakeBudget.reset()
     }
 

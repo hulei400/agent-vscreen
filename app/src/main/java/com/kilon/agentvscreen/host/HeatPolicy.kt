@@ -400,11 +400,15 @@ internal class HeatPolicy(
 }
 
 /** Budget actual injected wake keys across display instances and screen-on broadcasts. */
-internal class WakeBudget {
+internal class WakeBudget(
+    private val max: Int = 2,
+    private val windowMs: Long = 120_000L,
+    private val minGapMs: Long = 15_000L,
+) {
     private val keys = ArrayDeque<Long>()
     @Synchronized fun allow(now: Long): Boolean {
-        while (keys.isNotEmpty() && now - keys.first() >= 120_000L) keys.removeFirst()
-        if (keys.size >= 2 || keys.lastOrNull()?.let { now - it < 15_000L } == true) return false
+        while (keys.isNotEmpty() && now - keys.first() >= windowMs) keys.removeFirst()
+        if (keys.size >= max || keys.lastOrNull()?.let { now - it < minGapMs } == true) return false
         keys.addLast(now); return true
     }
     @Synchronized fun reset() { keys.clear() }
