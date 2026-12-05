@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 85,
+            versionName = "2.0.3-beta4",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "锁屏时副屏保持唤醒",
+                    "手机锁屏时，系统会让副屏每 10 秒熄灭一次。现在有任务时每 5 秒只刷新副屏自己的电源组，主屏保持熄灭，不再出现黑屏和“唤醒过于频繁”。",
+                    "Background screen stays awake while locked",
+                    "With the phone locked, the system put the background screen to sleep every 10 s. While work is pending it now refreshes only the background screen's own power group every 5 s, so the main screen stays off and the screen no longer goes black or hits \"wake suppressed\".",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 84,
             versionName = "2.0.3-beta3",
             items = listOf(

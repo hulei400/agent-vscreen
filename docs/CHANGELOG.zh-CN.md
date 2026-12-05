@@ -2,6 +2,10 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.3-beta4（versionCode 85）
+
+- **锁屏时副屏保持唤醒**（#93，#94 由 @mteam88 提交）：手机锁屏时系统把所有显示组的超时压到 10 秒，副屏会在步骤之间熄灭，之后触发“Repeated display wake suppressed”。现在有任务且手机锁屏时，特权服务每 5 秒只刷新虚拟屏自己电源组的活动时间（按 displayId 调 `IPowerManager.userActivity`，不碰 display 0）。定向唤醒不再占用按键唤醒配额，改用单独的宽松上限（2 分钟 10 次、间隔 3 秒）。特权服务协议 24。
+
 ## 2.0.3-beta3（versionCode 84）
 
 - **Root 模式按需待机后自动恢复**（#85 由 @issoso 提交）：按需或关闭服务时，已授权的 Root 守护进程进入 `SLEEPING` 待机而不是 `IDLE`，状态不再报 `NEED_PERMISSION`；唤醒、开启服务、服务启动、connect 和 `fix` 会自动重启；切回常驻后不会再被延迟的按需停止误关。`status` 只报告待机，不启动 Root。

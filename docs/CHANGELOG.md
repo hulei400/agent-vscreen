@@ -2,6 +2,10 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.3-beta4 (versionCode 85)
+
+- **Background screen stays awake while the phone is locked** (#93, #94 by @mteam88): with the phone locked the keyguard cuts every display group's timeout to 10 s, so the background screen went dark between steps and then hit "Repeated display wake suppressed". While work is pending and the phone is locked, the privileged service now refreshes only the virtual display's own power group every 5 s (`IPowerManager.userActivity` by displayId, never display 0). Targeted wakes no longer spend the key-wake budget and have their own loose cap (10 per 2 min, 3 s apart). Service protocol 24.
+
 ## 2.0.3-beta3 (versionCode 84)
 
 - **Root mode resumes after on-demand standby** (#85 by @issoso): an on-demand or service-off stop puts an authorized Root daemon in a `SLEEPING` phase instead of `IDLE`, so status no longer reports `NEED_PERMISSION`; wake, turn-on, service start, connect and `fix` restart it; a delayed on-demand shutdown no longer fires after switching back to Always running. `status` reports standby and does not start Root.
