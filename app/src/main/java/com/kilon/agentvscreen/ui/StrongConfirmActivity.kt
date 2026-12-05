@@ -230,6 +230,13 @@ class StrongConfirmActivity : ComponentActivity() {
                 StrongConfirm.approve(applicationContext, activeId, StrongConfirm.BY_TAP, null, selectedRangeState.value)
                 if (!isFinishing && !isDestroyed) finish()
             },
+            onTouchRejected = { why ->
+                // #96: a dropped touch used to leave the button silent, as if it were broken. Say why.
+                statusMessageState.value = when (why) {
+                    StrongConfirmButtonView.Rejected.OBSCURED -> tr(S.strong_confirm_activity_touch_blocked_obscured)
+                    StrongConfirmButtonView.Rejected.NOT_TOUCHSCREEN -> tr(S.strong_confirm_activity_touch_blocked_not_touchscreen)
+                }
+            },
         )
         bar.addView(deny, LinearLayout.LayoutParams(0, btnH, 1f).apply { marginEnd = gap })
         bar.addView(confirm, LinearLayout.LayoutParams(0, btnH, 1.35f))
@@ -695,8 +702,15 @@ internal class StrongConfirmButtonView(
     private val onHoldCompleted: (String) -> Unit,
     /** 2.0.0-beta8 (feedback 3): a light confirmation is one real tap on "Allow" (L6 real touch, never a11y). */
     private val onTapCompleted: (String) -> Unit = {},
+    /** #96: a touch the security layers dropped (L5 obscured window, L6 not a touchscreen finger). */
+    private val onTouchRejected: (Rejected) -> Unit = {},
 ) : View(context) {
+    enum class Rejected { OBSCURED, NOT_TOUCHSCREEN }
+
     private var tapMode = false
+    private var rejected: Rejected? = null
+    private var rejectedUntil = 0L
+    private val clearRejected = Runnable { rejected = null; contentDescription = labelText(); invalidate() }
 
     private val handler = Handler(Looper.getMainLooper())
     private var holding = false
@@ -792,6 +806,8 @@ internal class StrongConfirmButtonView(
 
     private fun labelText(): String = when {
         !enabledAction -> tr(S.strong_confirm_activity_screen_lock_required)
+        rejected == Rejected.OBSCURED && SystemClock.uptimeMillis() < rejectedUntil -> tr(S.strong_confirm_activity_button_obscured)
+        rejected == Rejected.NOT_TOUCHSCREEN && SystemClock.uptimeMillis() < rejectedUntil -> tr(S.strong_confirm_activity_use_your_finger)
         tapMode -> tr(S.ask_activity_allow)
         biometricMode -> tr(S.strong_confirm_activity_confirm)
         holding -> {
@@ -830,12 +846,38 @@ internal class StrongConfirmButtonView(
         return false
     }
 
+    /**
+     * L5 stays as it is: an obscured touch is still dropped. What changes (#96) is that the first event of a dropped
+     * touch is reported on the page and in the logs instead of leaving the button silent.
+     */
+    override fun onFilterTouchEventForSecurity(ev: MotionEvent): Boolean {
+        val ok = super.onFilterTouchEventForSecurity(ev)
+        if (!ok && ev.actionMasked == MotionEvent.ACTION_DOWN && enabledAction && !completed) {
+            Audit.security("strong_confirm_obscured", "id=$requestId flags=0x${Integer.toHexString(ev.flags)}")
+            reject(Rejected.OBSCURED)
+        }
+        return ok
+    }
+
+    private fun reject(why: Rejected) {
+        com.kilon.agentvscreen.host.AppLogger.warning("StrongConfirm", "touch on the confirm button dropped: $why (id=$requestId)")
+        rejected = why
+        rejectedUntil = SystemClock.uptimeMillis() + REJECTED_HINT_MS
+        contentDescription = labelText()
+        handler.removeCallbacks(clearRejected)
+        handler.postDelayed(clearRejected, REJECTED_HINT_MS)
+        invalidate()
+        onTouchRejected(why)
+    }
+
+    private companion object { const val REJECTED_HINT_MS = 3_000L }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (!enabledAction || completed) return false
         if (tapMode) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (!StrongConfirm.isRealTouch(ev)) { logL6Ignored(ev); return false }
+                    if (!StrongConfirm.isRealTouch(ev)) { logL6Ignored(ev); reject(Rejected.NOT_TOUCHSCREEN); return false }
                     downInBiometric = true
                     invalidate()
                     return true
@@ -886,6 +928,7 @@ internal class StrongConfirmButtonView(
                 if (!StrongConfirm.isRealTouch(ev)) {
                     logL6Ignored(ev)
                     cancelHold()
+                    reject(Rejected.NOT_TOUCHSCREEN)
                     return false
                 }
                 holding = true
@@ -937,6 +980,7 @@ internal class StrongConfirmButtonView(
 
     override fun onDetachedFromWindow() {
         cancelHold()
+        handler.removeCallbacks(clearRejected)
         StrongConfirmActivity.liveButtonState = null
         super.onDetachedFromWindow()
     }

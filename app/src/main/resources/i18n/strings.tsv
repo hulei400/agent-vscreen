@@ -1603,6 +1603,7 @@ strong_confirm_activity_allow_for	ui	许可范围	Allow for	許可する期間
 strong_confirm_activity_also_confirming	ui	同时确认以下操作	Also confirming	以下もあわせて確認
 strong_confirm_activity_asks_for	ui	{0} 请求提升至「{1}」	{0} asks for "{1}"	{0}が「{1}」を求めています
 strong_confirm_activity_asks_to_allow	ui	{0} 请求允许「{1}」	{0} asks to allow "{1}"	{0}が「{1}」の許可を求めています
+strong_confirm_activity_button_obscured	ui	按钮被遮挡	Button is covered	ボタンが覆われています
 strong_confirm_activity_cannot_start_system_verification	ui	无法启动系统验证：{0}	Cannot start system verification: {0}	システム認証を開始できません：{0}
 strong_confirm_activity_client	ui	客户端	Client	クライアント
 strong_confirm_activity_confirm	ui	确认	Confirm	確認
@@ -1625,6 +1626,9 @@ strong_confirm_activity_text_on_screen	ui	画面上的文字	Text on screen	画�
 strong_confirm_activity_this_action_requires_a_screen	ui	此操作必须先设置手机锁屏密码，不支持长按确认。	This action requires a screen lock PIN/biometric and does not allow hold-to-confirm.	この操作には画面ロックの PIN / 生体認証が必要で、長押しでの確認はできません。
 strong_confirm_activity_this_confirmation_request_is_already	ui	这个确认请求已处理或已过期	This confirmation request is already handled or expired	この確認要求はすでに処理済みか期限切れです
 strong_confirm_activity_token	ui	令牌「{0}」· {1}	Token "{0}" · {1}	トークン「{0}」· {1}
+strong_confirm_activity_touch_blocked_not_touchscreen	ui	只接受手指直接按触摸屏。鼠标、触控板和模拟的点击不能确认。	Only a finger on the touchscreen can confirm. Mouse, touchpad and simulated taps are not accepted.	タッチスクリーンを指で直接押した場合のみ確認できます。マウス、タッチパッド、模擬タップは受け付けません。
+strong_confirm_activity_touch_blocked_obscured	ui	确认按钮被其他应用的窗口遮挡，触摸已被系统忽略。请关闭悬浮窗、屏幕滤镜或录屏类应用后重试。	The confirm button is covered by another app's window, so the system ignored the touch. Close floating windows, screen filters or screen recorders and try again.	確認ボタンが他のアプリのウィンドウに覆われているため、タッチは無視されました。フローティングウィンドウ、画面フィルター、画面録画アプリを閉じてから再度お試しください。
+strong_confirm_activity_use_your_finger	ui	请用手指按住	Hold with your finger	指で長押ししてください
 strong_confirm_activity_verification_cancelled_code	ui	已取消验证（代码 {0}）	Verification cancelled (code {0})	認証がキャンセルされました（コード{0}）
 strong_confirm_activity_verification_did_not_match_try	ui	验证未通过，请重试	Verification did not match; try again	認証が一致しませんでした。もう一度お試しください
 strong_confirm_activity_verify_pairing_code	ui	核对配对码	Verify pairing code	ペアリングコードを確認
