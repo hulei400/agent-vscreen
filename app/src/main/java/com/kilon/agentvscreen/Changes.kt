@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 86,
+            versionName = "2.0.3",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "确认按钮没反应时说明原因",
+                    "强确认按钮被其他应用的窗口（悬浮窗、护眼或屏幕滤镜、录屏）遮挡，或不是手指直接按触摸屏时，按钮和页面会提示原因，不再像坏了一样没反应。",
+                    "Confirm button says why a touch was ignored",
+                    "When another app's window (floating window, eye-comfort or screen filter, screen recorder) covers the confirm button, or the touch does not come from a finger on the touchscreen, the button and page now say why instead of doing nothing.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 85,
             versionName = "2.0.3-beta4",
             items = listOf(
