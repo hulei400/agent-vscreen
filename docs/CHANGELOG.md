@@ -2,6 +2,14 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.3 (versionCode 86)
+
+Stable release covering 2.0.3-beta1 to beta4 (code 82–85), plus:
+
+- **The confirm button says why a touch was ignored** (#96, #98): when another app's window covers the strong-confirm button (L5, e.g. an eye-comfort filter) or the touch is not a finger on the touchscreen (L6), the button and page show the reason for 3 s and the audit log records `strong_confirm_obscured`; both protections are unchanged.
+
+Summary of the betas: thermal protection follows system thermal status with dwell and auto-recovery, default Relaxed (beta1, #82); screen-off wakes only the background screen and less background load on animated screens (beta2, #89); Root on-demand standby and stricter screen-off touch checks (beta3, #90); the background screen stays awake while the phone is locked (beta4, #95). Details below.
+
 ## 2.0.3-beta4 (versionCode 85)
 
 - **Background screen stays awake while the phone is locked** (#93, #94 by @mteam88): with the phone locked the keyguard cuts every display group's timeout to 10 s, so the background screen went dark between steps and then hit "Repeated display wake suppressed". While work is pending and the phone is locked, the privileged service now refreshes only the virtual display's own power group every 5 s (`IPowerManager.userActivity` by displayId, never display 0). Targeted wakes no longer spend the key-wake budget and have their own loose cap (10 per 2 min, 3 s apart). Service protocol 24.
