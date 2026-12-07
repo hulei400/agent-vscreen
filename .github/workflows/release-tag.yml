@@ -1,0 +1,61 @@
+# One-click release: Actions → "Release tag" → Run workflow, or
+#   gh api -X POST repos/{owner}/{repo}/actions/workflows/release-tag.yml/dispatches -f ref=main -f 'inputs[version]=2.0.3'
+# Checks that main carries that version and its release notes, creates tag v<version> on that commit,
+# then starts CI on the tag. A tag created with GITHUB_TOKEN does not trigger `push` workflows, but a
+# workflow_dispatch does, so CI runs on refs/tags/v<version> and its `release` job signs and publishes
+# exactly as for a pushed tag (same emulator matrix, environment `release`, certificate check).
+name: Release tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v, e.g. 2.0.3 or 2.0.4-beta1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Create tag and start the release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check version, notes and toolpkg
+        env:
+          VER: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || { echo "::error::Bad version: $VER"; exit 1; }
+          grep -qF "versionName = \"$VER\"" app/build.gradle.kts || { echo "::error::app/build.gradle.kts versionName is not $VER"; exit 1; }
+          python3 -c 'import json,sys; v=json.load(open("integrations/operit/manifest.json"))["version"]; sys.exit(0 if v==sys.argv[1] else "toolpkg manifest version is "+v)' "$VER"
+          test -s "docs/release-notes/v$VER.md" || { echo "::error::docs/release-notes/v$VER.md is missing or empty"; exit 1; }
+      - name: Create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VER" >/dev/null 2>&1; then
+            echo "::error::Tag v$VER already exists"; exit 1
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VER" -f "sha=$GITHUB_SHA" >/dev/null
+          echo "Tagged v$VER at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Start CI on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version }}
+        run: |
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "v$VER"
+          echo "CI started on v$VER: https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3Av$VER" >> "$GITHUB_STEP_SUMMARY"

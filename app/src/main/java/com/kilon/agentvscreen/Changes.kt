@@ -38,6 +38,28 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 86,
+            versionName = "2.0.3",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "确认按钮没反应时说明原因",
+                    "强确认按钮被其他应用的窗口（悬浮窗、护眼或屏幕滤镜、录屏）遮挡，或不是手指直接按触摸屏时，按钮和页面会提示原因，不再像坏了一样没反应。",
+                    "Confirm button says why a touch was ignored",
+                    "When another app's window (floating window, eye-comfort or screen filter, screen recorder) covers the confirm button, or the touch does not come from a finger on the touchscreen, the button and page now say why instead of doing nothing.",
+                    null),
+            ),
+        ),
+        Release(
+            versionCode = 85,
+            versionName = "2.0.3-beta4",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "锁屏时副屏保持唤醒",
+                    "手机锁屏时，系统会让副屏每 10 秒熄灭一次。现在有任务时每 5 秒只刷新副屏自己的电源组，主屏保持熄灭，不再出现黑屏和“唤醒过于频繁”。",
+                    "Background screen stays awake while locked",
+                    "With the phone locked, the system put the background screen to sleep every 10 s. While work is pending it now refreshes only the background screen's own power group every 5 s, so the main screen stays off and the screen no longer goes black or hits \"wake suppressed\".",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 84,
             versionName = "2.0.3-beta3",
             items = listOf(

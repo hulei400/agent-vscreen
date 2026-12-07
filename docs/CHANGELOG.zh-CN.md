@@ -2,6 +2,18 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.3（versionCode 86）
+
+正式版，包含 2.0.3-beta1 至 beta4（code 82–85），另加：
+
+- **确认按钮没反应时说明原因**（#96，#98）：强确认按钮被其他应用的窗口遮挡（L5，例如护眼滤镜），或触摸不是手指直接按触摸屏（L6）时，按钮和页面提示原因 3 秒，审计日志记录 `strong_confirm_obscured`；两层防护本身不变。
+
+各 beta 摘要：过热保护以系统热状态为主、持续判定并自动恢复，默认宽松（beta1，#82）；熄屏时只唤醒副屏、动画画面后台负载更低（beta2，#89）；Root 按需待机、熄屏触摸判断更严格（beta3，#90）；锁屏时副屏保持唤醒（beta4，#95）。详见下文。
+
+## 2.0.3-beta4（versionCode 85）
+
+- **锁屏时副屏保持唤醒**（#93，#94 由 @mteam88 提交）：手机锁屏时系统把所有显示组的超时压到 10 秒，副屏会在步骤之间熄灭，之后触发“Repeated display wake suppressed”。现在有任务且手机锁屏时，特权服务每 5 秒只刷新虚拟屏自己电源组的活动时间（按 displayId 调 `IPowerManager.userActivity`，不碰 display 0）。定向唤醒不再占用按键唤醒配额，改用单独的宽松上限（2 分钟 10 次、间隔 3 秒）。特权服务协议 24。
+
 ## 2.0.3-beta3（versionCode 84）
 
 - **Root 模式按需待机后自动恢复**（#85 由 @issoso 提交）：按需或关闭服务时，已授权的 Root 守护进程进入 `SLEEPING` 待机而不是 `IDLE`，状态不再报 `NEED_PERMISSION`；唤醒、开启服务、服务启动、connect 和 `fix` 会自动重启；切回常驻后不会再被延迟的按需停止误关。`status` 只报告待机，不启动 Root。
