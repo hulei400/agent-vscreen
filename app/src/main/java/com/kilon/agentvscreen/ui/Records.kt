@@ -1,5 +1,8 @@
 package com.kilon.agentvscreen.ui
 
+import com.kilon.agentvscreen.trPair
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import com.kilon.agentvscreen.S
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import androidx.compose.ui.Alignment
@@ -84,7 +87,8 @@ import java.util.Locale
  * log moved to Settings › 关于与诊断.
  */
 
-private enum class Filter { ALL, TASKS, ASKS, PLANS, LESSONS }
+// fork-only: SHELL — the terminal history (everything `vscreen shell` ran), kept apart from agent tasks.
+private enum class Filter { ALL, TASKS, ASKS, PLANS, LESSONS, SHELL }
 
 private sealed class Line(val at: Long) {
     class T(val t: TaskLog.Task) : Line(t.start)
@@ -114,9 +118,17 @@ fun RecordsTab(bottom: Dp) {
     var beat by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(4_000); beat++ } }
     var filter by remember { mutableStateOf(Filter.ALL) }
+    // fork-only: the query for the 命令历史 tab (commands and their output, case-insensitive).
+    var shellQuery by remember { mutableStateOf("") }
     // 1.4.0-beta7: whose records (null = every agent); shown once more than one agent left any.
     var who by RecordsWho::value
     var lines by remember { mutableStateOf(emptyList<Line>()) }
+    // fork-only: the terminal history, read once per beat on IO (a few megabytes of JSONL).
+    val shellAll by androidx.compose.runtime.produceState(initialValue = emptyList<com.kilon.agentvscreen.core.VScreenTerminal.Entry>(), beat) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { com.kilon.agentvscreen.core.VScreenTerminalHistory.load() }.getOrDefault(emptyList())
+        }
+    }
     LaunchedEffect(beat, app.tick) {
         lines = withContext(Dispatchers.IO) {
             val tasks = TaskLog.recent(60).map { Line.T(it) }
@@ -147,14 +159,54 @@ fun RecordsTab(bottom: Dp) {
         item(key = "chips") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Edge.text, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Filter.ALL to tr(S.records_all), Filter.TASKS to tr(S.records_tasks), Filter.ASKS to tr(S.records_questions),
-                    Filter.PLANS to tr(S.records_schedules_and_watches), Filter.LESSONS to tr(S.records_routines)).forEach { (f, label) ->
+                    Filter.PLANS to tr(S.records_schedules_and_watches), Filter.LESSONS to tr(S.records_routines),
+                    Filter.SHELL to trPair("命令历史", "Commands")).forEach { (f, label) ->
                     FilterChip(label, filter == f) { filter = f }
                 }
+            }
+        }
+        if (filter == Filter.SHELL) item(key = "shell-search") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Edge.text, vertical = 4.dp).height(42.dp)
+                    .clip(RoundedCornerShape(50)).background(MiuixTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.History, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    if (shellQuery.isEmpty()) Text(trPair("搜索命令或输出", "Search commands or output"), fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = shellQuery, onValueChange = { shellQuery = it.take(60) }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurface),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MiuixTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth())
+                }
+                if (shellQuery.isNotEmpty()) Text(trPair("清除", "Clear"), fontSize = 13.sp, color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { shellQuery = "" }.padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
         when (filter) {
             Filter.PLANS -> item(key = "plans") { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Plans(beat) } }
             Filter.LESSONS -> item(key = "lessons") { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { LessonsList(app.tick) } }
+            // fork-only: the terminal history page. The file keeps the last 500 runs; each card is one command with its
+            // output folded, and a tap opens it (the same record the floating window and the full-screen page show).
+            Filter.SHELL -> {
+                val q = shellQuery.trim()
+                val matched = if (q.isEmpty()) shellAll else shellAll.filter {
+                    it.command.contains(q, ignoreCase = true) || it.stdout.contains(q, ignoreCase = true) ||
+                        it.stderr.contains(q, ignoreCase = true)
+                }
+                if (matched.isEmpty()) item(key = "shell-empty") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (q.isEmpty()) trPair("还没有跑过命令", "No commands run yet") else trPair("没有匹配“$q”的命令", "No command matches “$q”"),
+                            fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                } else {
+                    // Newest first: the file is chronological.
+                    items(count = matched.size, key = { i -> matched[i].id }) { i ->
+                        ShellCard(matched[matched.size - 1 - i])
+                    }
+                }
+            }
             else -> {
                 if (shown.isEmpty()) item(key = "empty") {
                     Column(Modifier.padding(horizontal = 12.dp)) {
@@ -211,6 +263,48 @@ private fun answerWord(a: String): String? = when {
     a == "feedback" -> tr(S.records_you_said_something)
     a.startsWith("ended") -> tr(S.records_not_answered_in_time)
     else -> null
+}
+
+/**
+ * fork-only: one terminal run on the records page — the command, its state, the time, and the output folded behind a
+ * tap (a run can print megabytes; the records page is a list, not a terminal). Shares the look of the other cards.
+ */
+@Composable
+private fun ShellCard(e: com.kilon.agentvscreen.core.VScreenTerminal.Entry) {
+    var open by remember(e.id) { androidx.compose.runtime.mutableStateOf(false) }
+    val lines = (e.stdout + e.stderr).trimEnd('\n').lines().filter { it.isNotEmpty() }
+    val text = (e.stdout.ifEmpty { e.stderr }).trimEnd('\n')
+    val time = remember(e.atMs) { SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(Date(e.atMs)) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.surfaceContainer)
+            .clickable { if (lines.isNotEmpty()) open = !open }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("$ " + e.command, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = MiuixTheme.colorScheme.onSurface, maxLines = if (open) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(5.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (e.exitCode == 0) trPair("成功", "ok") else if (e.timedOut) trPair("超时", "timed out") else trPair("退出 ${e.exitCode}", "exit ${e.exitCode}"),
+                fontSize = 12.sp,
+                color = if (e.exitCode == 0) Color(0xFF34A853) else Color(0xFFE8710A))
+            Text(" · $time", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            if (lines.isNotEmpty()) {
+                Text(" · ${lines.size} 行", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            if (lines.isNotEmpty()) Text(if (open) "▴" else "▾", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        if (open && text.isNotEmpty()) {
+            androidx.compose.foundation.layout.Spacer(Modifier.height(7.dp))
+            Text(text, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+    }
 }
 
 @Composable

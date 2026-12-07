@@ -39,6 +39,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
@@ -119,6 +120,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -182,6 +184,27 @@ object Overlay {
     private const val BAR_MS = 5_000L
     /** Height of the bottom strip that is the bar's grip (the bar itself is drawn in its middle). */
     internal const val BAR_ZONE = 30f
+    /** fork: how long the edge tab stays lit for a command that ran with the auto-scroll switch off. */
+    internal const val FLASH_MS = 1_500L
+    /** fork: how long after a command its tab shape still counts as "this window is here for the flash". */
+    private const val FLASH_WINDOW_MS = 8_000L
+    /** fork: true while a command's flash is on — DockTab draws its bright edge. */
+    internal val flashing = androidx.compose.runtime.mutableStateOf(false)
+    /**
+     * fork: the user has opened the tab by hand since the last command. From then on, more commands must not fold it
+     * back — they only decide the shape when they are the reason the window has to appear at all.
+     * Cleared when the window is folded again by the user (a drag back to the edge) or when the screen is released.
+     */
+    @Volatile internal var unfoldedByUser = false
+    /**
+     * fork: set the moment a command brings the window up from "fully hidden" (root == null, no edge tab either). It
+     * means "this very first show is a small window the user can read", so flashTab() must NOT fold it back into an
+     * edge tab right after it appears — the tab is the "still running" signal for a window that is already up, not the
+     * shape for a first show. Cleared by flashTab() once seen.
+     */
+    @Volatile internal var firstShowAsMini = false
+    /** fork: the narrowest the window gets before it becomes the small one instead. */
+    private const val MIN_WIDTH_DP = 120f
     private const val CORNER_ZONE = 110f
     private val hideBar = Runnable { barShown.value = false }
 
@@ -194,8 +217,15 @@ object Overlay {
     internal fun holdBar() { uiHandler.removeCallbacks(hideBar) }
 
     /** Is (x, y), in the window's own coordinates, on the bar's grip strip? */
+    /**
+     * Is (x, y), in the window's own coordinates, on the resize strip at the bottom?
+     *
+     * fork: the strip no longer waits for [barShown] and is no longer drawn until asked. It is a transparent hot zone
+     * along the window's bottom edge, always available — so a drag there resizes the window on its own, and a plain tap
+     * on the picture never makes a white handle appear. The handle is drawn only while the strip is being used.
+     */
     internal fun onBar(x: Float, y: Float): Boolean {
-        if (!barShown.value || mini.value || docked.value) return false
+        if (mini.value || docked.value) return false
         val picH = widthPx.floatValue / aspect()
         return x >= pad() && x <= pad() + widthPx.floatValue && y >= pad() + picH - dp(BAR_ZONE) && y <= pad() + picH + pad()
     }
@@ -214,9 +244,21 @@ object Overlay {
     /** Let go in the corner: shrink into the small window parked there. */
     internal fun toMini() {
         cornerHot.value = false
-        if (!mini.value) fullWidth = widthPx.floatValue
+        // fork: fullWidth is what "open it again" restores, so it must be a real large width — never the 120 dp floor
+        // the window may be sitting at right now (shrunk all the way down). Compute it, but do NOT assign widthPx
+        // here: the animation has to start from the width on screen, or the window visibly grows for a frame before
+        // shrinking into the corner.
+        if (!mini.value) {
+            fullWidth = clampWidth(WindowSizes.bigWidth(aspect(), placeable().width.toFloat(), placeable().height.toFloat()))
+        }
         barShown.value = false
-        val w = miniWidth()
+        // Shrunk to the floor already? Then the window on screen is smaller than a fresh small window would be, and
+        // animating up to miniWidth() reads as "it grew right when I asked for small". Keep the width it has and just
+        // slide it into the corner.
+        // The small window must never be wider than what is on screen right now: shrinking to the floor and then
+        // watching it grow into the "small" size was the reported glitch. min() guarantees the animation only shrinks.
+        val standard = miniWidth()
+        val w = minOf(standard, maxOf(widthPx.floatValue, Overlay.dp(72f)))
         val (x, y) = miniPlace(w)
         mini.value = true
         animateTo(x, y, width = w, ms = 220L)
@@ -225,14 +267,19 @@ object Overlay {
     /** A tap on the small window: open it large, in the middle of the screen. */
     internal fun fromMini() {
         if (!mini.value) return
+        val l = lp
         mini.value = false
         val r = placeable()
         val sw = r.width.toFloat(); val sh = r.height.toFloat()
         val w = clampWidth(WindowSizes.bigWidth(aspect(), sw, sh))
         fullWidth = w
         val gw = w + 2 * pad(); val gh = w / aspect() + 2 * pad()
-        val x = (r.left + (sw - gw) / 2f).clampIn(r.left.toFloat(), (r.right - gw).coerceAtLeast(r.left.toFloat()))
-        val y = (r.top + (sh - gh) / 2f).clampIn(r.top.toFloat(), (r.bottom - gh).coerceAtLeast(r.top.toFloat()))
+        // fork: open where the small window already is (its top-left corner stays put), not in the middle of the
+        // screen. Centring made the window jump away from the corner the user had parked it in.
+        val ax = (l?.x ?: (r.left + (sw - gw) / 2f)).toFloat()
+        val ay = (l?.y ?: (r.top + (sh - gh) / 2f)).toFloat()
+        val x = ax.clampIn(r.left.toFloat(), (r.right - gw).coerceAtLeast(r.left.toFloat()))
+        val y = ay.clampIn(r.top.toFloat(), (r.bottom - gh).coerceAtLeast(r.top.toFloat()))
         animateTo(x.toInt(), y.toInt(), width = w, ms = 240L) { save(); fitGroup() }
     }
 
@@ -319,7 +366,23 @@ object Overlay {
             combine(BackgroundOperation.state.map { (it.displayId != null || it.terminalPopAt > 0L) && it.showPreview && !it.windowHidden }.distinctUntilChanged(), pagesInFront.map { it > 0 }.distinctUntilChanged()) { up, full -> up to full }
                 .distinctUntilChanged().collect { (up, full) ->
                     AppLogger.info("Overlay", when { !up -> "no screen / preview off / closed by the user: hide"; full -> "full-screen page in front: hide"; else -> "screen up: show" })
-                    if (up && !full) show() else hide()
+                    if (up && !full) {
+                        // fork: decide the shape before the window exists, so it is never laid out as a normal window
+                        // first and folded afterwards (that order is what users saw as "it pops open"). Only a fresh
+                        // command (within FLASH_WINDOW_MS) with the switch off asks for the tab.
+                        val st = BackgroundOperation.state.value
+                        val fresh = st.tabFlashAt > 0L && System.currentTimeMillis() - st.tabFlashAt < FLASH_WINDOW_MS
+                        if (fresh && !st.termAutoscroll && root == null) {
+                            // fork: fully hidden (no edge tab either) → the first command shows a small window, not
+                            // the edge tab. The tab is the "still running" signal for a window that is already up;
+                            // a first show should be readable (and the small window follows the newest run on its own).
+                            flashing.value = true
+                            firstShowAsMini = true
+                            docked.value = false
+                            mini.value = true
+                        }
+                        show()
+                    } else hide()
                 }
         }
     }
@@ -404,7 +467,19 @@ object Overlay {
         // A landscape screen on an upright phone may use almost the whole width: it is short, and anything narrower
         // makes its text unreadable.
         val max = minOf(r.width * (if (a > 1f) 0.94f else 0.85f), r.height * 0.85f * a)
-        return w.clampIn(dp(120f).coerceAtMost(max), max)
+        return w.clampIn(dp(MIN_WIDTH_DP).coerceAtMost(max), max)
+    }
+
+    /**
+     * fork: the window is at (or within a finger's width of) the smallest it can be. Resizing down to that point means
+     * the user wants the small window, not a 120 dp sliver — see the RESIZE branch in GestureFrame.
+     */
+    internal fun atSmallestWidth(): Boolean {
+        val a = aspect()
+        val r = placeable()
+        val max = minOf(r.width * (if (a > 1f) 0.94f else 0.85f), r.height * 0.85f * a)
+        val floor = dp(MIN_WIDTH_DP).coerceAtMost(max)
+        return widthPx.floatValue <= floor + dp(18f)
     }
 
     /**
@@ -440,9 +515,33 @@ object Overlay {
         val disp = BackgroundOperation.state.value.displayId
         val fresh = disp != openedFor
         openedFor = disp
-        docked.value = if (fresh) false else p.getBoolean("docked", false)
+        // fork: a command ran with the 滚动 switch off — the window exists only to show its edge tab. Decide the shape
+        // HERE, before the first layout: deciding it from an effect inside the composed content was too late (the
+        // window had already been laid out as a normal one) and the effect also depended on the window existing, which
+        // is exactly what it was trying to arrange.
+        // "Fresh" = a command set it within the last few seconds. An old stamp must not keep forcing the tab shape
+        // every time the window is rebuilt (a rotation, a re-host), so the age is checked rather than > 0.
+        val st = com.kilon.agentvscreen.core.BackgroundOperation.state.value
+        // fork: the rule is simply "switch off ⇒ this window is a tab". Tieing it to a time window meant the tab fell
+        // back to a normal window a few seconds after the last command, which read as "it popped open again". The
+        // stamp only has to exist (something asked for this window without a screen); the switch does the deciding.
+        // fork: "switch off ⇒ a tab" holds for the moment a command arrives, not forever. Once the user opens the tab
+        // themselves (unfoldExpandedByUser), later commands leave it as they left it — folding it back under them on
+        // the next run was the "I open it and the next command closes it again" complaint.
+        // fork: show() only runs when the window is created for the first time (root was null). A first show is a
+        // small window the user can read, never the edge tab — the tab is the "still running" signal for a window
+        // that is already up, which flashTab() handles once this one is composed. The old wantTab forced the tab
+        // here, which is exactly why "fully hidden → first command" came up as an unreadable tab instead of the
+        // small window. firstShowAsMini (set by the combine above) marks that case; otherwise first show = small window.
+        val wantTab = false
+        flashing.value = wantTab
+        docked.value = if (firstShowAsMini) false else if (fresh) false else p.getBoolean("docked", false)
         dockRight.value = p.getBoolean("dock_right", true)
-        mini.value = if (fresh) true else p.getBoolean("mini", false)
+        mini.value = if (firstShowAsMini) true else if (fresh) true else p.getBoolean("mini", false)
+        // fork: the "no screen ⇒ never folded" rule that used to sit here is gone. It was written when the only reason
+        // this window existed without a screen was its terminal page, and it overwrote the shape decided just above —
+        // which is exactly what kept the command tab from ever being a tab. The wantTab branch above already covers
+        // the case it was meant for (a fresh command with the switch off), and everything else can keep what was saved.
         fullWidth = widthPx.floatValue
         if (mini.value) widthPx.floatValue = miniWidth()
         val l = WindowManager.LayoutParams(
@@ -675,12 +774,49 @@ object Overlay {
 
     internal fun dock(right: Boolean, y: Int? = null) {
         val l = lp ?: return
+        unfoldedByUser = false
         stopAnim()
         docked.value = true; dockRight.value = right
         val r = placeable()
         val ty = (y ?: l.y).clampIn(r.top, (r.bottom - dp(TAB_H).toInt()).coerceAtLeast(r.top))
         place(if (right) r.right - dp(TAB_W).toInt() else r.left, ty)
         save()
+    }
+
+    /**
+     * fork: a command ran while the 滚动 switch was off. Fold the window into its edge tab for a moment — the same
+     * "something is running" signal as the picture's own glow, without opening anything over the screen.
+     *
+     * [flashWasUnfolded] remembers whether there was a window to speak of, so [endFlash] can put it back the way the
+     * user left it: folded stays folded, an open window goes back to folded (it was only up for the flash).
+     */
+    private var flashWasUnfolded = false
+
+    internal fun flashTab() {
+        // fork: if the user opened the tab themselves, a command must not close it again. The fold below is for the
+        // case the window is only here to say "a command ran"; once it is on screen with its content, it stays.
+        if (unfoldedByUser) return
+        // fork: a command just brought the window up from fully hidden, and show() gave it the small window so the
+        // user can read it. Folding it straight back into an edge tab would hide exactly what they asked to see.
+        if (firstShowAsMini) { firstShowAsMini = false; return }
+        // mini and docked are mutually exclusive views of one window: set them together, never one at a time, or the
+        // window is laid out by one branch and drawn by the other (that is what left it 733 px wide while "docked").
+        mini.value = false
+        flashing.value = true
+        flashWasUnfolded = true
+        dock(dockRight.value)
+        uiHandler.post { content()?.requestLayout() }
+    }
+
+    /**
+     * The flash is over: fold back. When there was no window before the flash (nothing was on screen), the tab simply
+     * goes away — a folded tab that nobody opened should not stay parked there for the next command.
+     */
+    internal fun endFlash() {
+        // The tab stays where it is: the user asked for "just keep showing the tab", so nothing is folded away or hidden
+        // when the flash ends. Only the bright edge goes back to normal.
+        flashing.value = false
+        flashWasUnfolded = false
     }
 
     // ---- The window <-> tab change: one continuous slide at the edge (1.3.0-beta17). ----
@@ -773,6 +909,7 @@ object Overlay {
      */
     internal fun undock() {
         val l = lp ?: return
+        unfoldedByUser = true
         stopAnim()
         val right = dockRight.value
         val r = placeable()
@@ -841,6 +978,12 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
     private var pinchDist = 0f; private var pinchW = 0f; private var pinchMid = Offset.Zero
     /** 1.4.2-beta6: this touch landed on the small window (a tap opens it large; nothing reaches the content). */
     private var onMini = false
+    /**
+     * fork-only: this touch landed on the terminal page's log. That area scrolls under the finger; it must never
+     * pick the window up, or a scroll turns into a window drag (and the log's own gesture is cancelled with it).
+     * The title strip above still moves the window.
+     */
+    private var onTerminalLog = false
     private var childGotDown = false
     private var velocity: android.view.VelocityTracker? = null
     private val flingMin = ViewConfiguration.get(ctx).scaledMinimumFlingVelocity.toFloat().coerceAtLeast(Overlay.dp(450f))
@@ -914,10 +1057,17 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
                     return true
                 }
                 val miniHasControls = onMini && BackgroundOperation.state.value.miniShowControls
+                // fork-only: below the title strip, a drag on the log scrolls it — it must never pick the window up.
+                // The test has to match the RENDER test exactly (see the TerminalView call in both branches): the
+                // terminal is drawn when there is no owner session OR the page says so, and with the old test here
+                // (page only) a window with no screen took drags as window moves while showing a log.
+                val stNow = BackgroundOperation.state.value
+                val showsTerminal = stNow.ownerSessionId == null || stNow.page == BackgroundOperation.ViewPage.TERMINAL
+                onTerminalLog = !onMini && !docked && showsTerminal && ev.y > Overlay.dp(52f)
                 if (!docked && (!onMini || miniHasControls)) {
                     childGotDown = true
                     super.dispatchTouchEvent(ev)
-                    if (!onMini) main.postDelayed(lift, 400L)
+                    if (!onMini && !onTerminalLog) main.postDelayed(lift, 400L)
                 }
                 return true
             }
@@ -972,6 +1122,8 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
                     }
                     Claim.NONE -> when {
                         Overlay.pictureLive || Overlay.pictureHeld -> super.dispatchTouchEvent(ev)
+                        // fork-only: on the terminal page's log the drag belongs to the log, not to the window.
+                        onTerminalLog -> if (childGotDown) super.dispatchTouchEvent(ev)
                         hypot(raw.x - downRaw.x, raw.y - downRaw.y) > slop -> {
                             main.removeCallbacks(lift); cancelChildren()
                             claim = Claim.MOVE
@@ -984,8 +1136,17 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
             MotionEvent.ACTION_POINTER_UP -> { if (claim == Claim.NONE && childGotDown) super.dispatchTouchEvent(ev); return true }
             MotionEvent.ACTION_UP -> {
                 main.removeCallbacks(lift)
+                onTerminalLog = false
                 when (claim) {
-                    Claim.RESIZE -> { Overlay.save(); Overlay.settle(); Overlay.showBar() }
+                    // fork-only: a tap on the terminal log shows the bottom bar too, so the one-finger resize strip is
+                    // reachable on the terminal page (there is no picture to tap there).
+                    Claim.RESIZE -> {
+                        // fork: shrunk all the way to the floor — that is a request for the small window, so it becomes
+                        // one where the finger left it, instead of a sliver too narrow to read that has to be dragged to
+                        // the corner by hand.
+                        if (Overlay.atSmallestWidth()) Overlay.toMini()
+                        else { Overlay.save(); Overlay.settle(); Overlay.showBar() }
+                    }
                     Claim.PINCH -> { Overlay.save(); Overlay.settle() }
                     Claim.MOVE -> if (!docked && !onMini && Overlay.cornerHot.value) Overlay.toMini() else if (docked) {
                         Overlay.lp?.let { Overlay.dock(Overlay.dockRight.value, it.y) }
@@ -993,6 +1154,8 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
                         val v = velocity?.let { it.computeCurrentVelocity(1000); it.xVelocity to it.yVelocity }
                         if (v != null && hypot(v.first, v.second) > flingMin) Overlay.fling(v.first, v.second, ev.rawY) else Overlay.settle(ev.rawY)
                     }
+                    // ONE branch only: a second `Claim.NONE ->` is dead code in Kotlin's when, and that is exactly what
+                    // silently disabled the tab and mini taps when the terminal tap line was added above it.
                     Claim.NONE -> when {
                         docked -> Overlay.undock()
                         onMini && !childGotDown -> if (BackgroundOperation.state.value.miniTapToExpand) Overlay.fromMini()
@@ -1005,8 +1168,10 @@ private class GestureFrame(ctx: Context) : FrameLayout(ctx) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 main.removeCallbacks(lift); cancelChildren()
-                Overlay.cornerHot.value = false; onMini = false
-                if (claim == Claim.RESIZE) { Overlay.save(); Overlay.settle(); Overlay.showBar() }
+                Overlay.cornerHot.value = false; onMini = false; onTerminalLog = false
+                if (claim == Claim.RESIZE) {
+                    if (Overlay.atSmallestWidth()) Overlay.toMini() else { Overlay.save(); Overlay.settle(); Overlay.showBar() }
+                }
                 if (claim == Claim.MOVE) {
                     if (Overlay.docked.value) Overlay.lp?.let { Overlay.dock(Overlay.dockRight.value, it.y) } else Overlay.settle()
                 }
@@ -1050,6 +1215,65 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
     // terminal page, popped up by a shell command. Everything that needs a screen is guarded below.
     val owner = s.ownerSessionId
     val mode = modeOf(s)
+    // fork-only: no auto-expand here any more. Every shell run sets the terminal page, and this effect turned that into
+    // "the small window grows into the full one on every command" — the user's complaint. The mini branch renders the
+    // terminal content already (see the TerminalView call inside it), so a small window can stay small and still show
+    // what ran; a tap on it is what expands it, deliberately.
+    // fork: with the 滚动 switch OFF a command must not open a window — it shows the edge tab for a moment instead,
+    // the same "something is running" signal the picture gives. Fold in (if not already), stay for FLASH_MS, then put
+    // back: a folded tab stays folded, and a window that was unfolded goes back to folded. Does nothing with the
+    // switch on — that path already opened the window itself.
+    var lastFlash by remember { mutableStateOf(0L) }
+    LaunchedEffect(s.tabFlashAt) {
+        val at = s.tabFlashAt
+        if (at <= 0L || at == lastFlash) return@LaunchedEffect
+        lastFlash = at
+        if (s.termAutoscroll) return@LaunchedEffect
+        // Compose runs this only once the window is actually composed, and by then show() has already laid it out in
+        // whatever shape the window was last in (usually the full one). Fold it here — after it exists, before the
+        // first frame the user reads — and let it sit as a tab for FLASH_MS.
+        Overlay.flashTab()
+        kotlinx.coroutines.delay(Overlay.FLASH_MS)
+        // Only take it down if nothing else happened since: a tap on the tab in the meantime means the user wants it
+        // open, and folding it away from under their finger would be worse than leaving it up.
+        if (BackgroundOperation.state.value.tabFlashAt == at) Overlay.endFlash()
+    }
+
+    // fork-only (hulei400 v23): the pop/fold requests. Each effect only acts on a request newer than the last one it
+    // handled, and when both are pending the newer wins (timestamps compared), so the two never fight.
+    // lastPopAt starts at the current pop time so a re-attach does not re-expand a window folded by hand.
+    var lastPopAt by remember { mutableLongStateOf(s.terminalPopAt) }
+    LaunchedEffect(s.terminalPopAt) {
+        val at = s.terminalPopAt
+        if (at > lastPopAt) {
+            lastPopAt = at
+            // fork: a command unfolds a folded tab ONLY when the 滚动 switch is on (that is the fork's own rule — with
+            // the switch off a command is the tab's owner, not its opener). Unconditionally unfolding here is what kept
+            // flipping the flash back into a full window one frame after it folded: this effect and the flash fought
+            // over the same state, and this one ran second.
+            val st = BackgroundOperation.state.value
+            val flashOwnsTab = st.tabFlashAt > 0L && !st.termAutoscroll
+            if (!flashOwnsTab && at > 0L && at > s.dockRequestedAt && Overlay.docked.value) Overlay.undock()
+        }
+    }
+    LaunchedEffect(s.dockRequested) {
+        if (s.dockRequested) {
+            if (s.dockRequestedAt >= s.terminalPopAt && !Overlay.docked.value) Overlay.dock(Overlay.dockRight.value)
+            BackgroundOperation.clearDockRequest()
+        }
+    }
+    LaunchedEffect(s.undockRequested) {
+        if (s.undockRequested) {
+            // fork: with the 滚动 switch off the tab IS the answer — a shell run must not unfold it. Clearing the
+            // request instead of honouring it is what stops the "folded, then popped open a moment later" cycle the
+            // flash kept hitting: popTerminalWindow's docked branch used to request an unfold on every command.
+            val st = BackgroundOperation.state.value
+            if (!st.termAutoscroll && st.tabFlashAt > 0L) {
+                // leave it folded
+            } else if (Overlay.docked.value) Overlay.undock()
+            BackgroundOperation.clearUndockRequest()
+        }
+    }
     val waiting = pendingAsks()
     // 1.4.0-beta10: a lesson waiting to be saved is a card too (it replaces the question it answers).
     val lesson by com.kilon.agentvscreen.cmd.Teach.lesson.collectAsState()
@@ -1058,7 +1282,7 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
     val showing = lesson is com.kilon.agentvscreen.cmd.Lesson.Ready || lesson is com.kilon.agentvscreen.cmd.Lesson.Recording
     // Known before any placement, docked or not, so opening from the tab already counts the card.
     androidx.compose.runtime.SideEffect { Overlay.cardShown.value = !Overlay.mini.value && (waiting.isNotEmpty() || review != null || showing) }
-    if (Overlay.docked.value) { DockTab(mode, Overlay.dockRight.value, waiting.size + if (review != null || showing) 1 else 0); return }
+    if (Overlay.docked.value) { DockTab(mode, Overlay.dockRight.value, waiting.size + if (review != null || showing) 1 else 0, flashing = Overlay.flashing.value); return }
     val density = LocalDensity.current
     val landscape = Overlay.aspect() > 1f
     LaunchedEffect(landscape) { Overlay.orientationChanged(landscape) }
@@ -1105,8 +1329,10 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
                 Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(Palette.ink)
                     .then(if (s.miniShowControls) Modifier.tapOrEat { if (s.miniTapToExpand) Overlay.fromMini() } else Modifier),
             ) {
-                // fork-only: the mini window needs a screen; without one there is nothing to shrink.
-                if (owner != null) { if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize()) }
+                // fork-only: the mini window shows the terminal page too, so shrinking it is never a black block.
+                // (The log is small at this size and a tap expands the window, which is how it is meant to be read.)
+                if (owner == null || s.page == BackgroundOperation.ViewPage.TERMINAL) TerminalView(mk, termLog, compact = true)
+                else if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
                 if (s.miniShowControls) {
                     Box(Modifier.fillMaxWidth().height((32 * mk).dp).background(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent))))
                 }
@@ -1130,7 +1356,7 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
                 if (action != null) {
                     val dark = action.second == Palette.takeover
                     Row(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = (6 * mk).dp)
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = (8 * k).dp)
                             .clip(RoundedCornerShape(50)).background(action.second).clickable(onClick = action.third)
                             .padding(horizontal = (9 * mk).dp, vertical = (4 * mk).dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1191,17 +1417,15 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
 
             // 1.4.2-beta6 (rainbow): the bottom bar, like a phone's navigation bar. A tap on the window shows it; press at
             // its height and drag to resize with one finger (the strip is the window's own, see GestureFrame / Overlay.onBar).
-            if (Overlay.barShown.value) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Overlay.BAR_ZONE.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x59000000)))),
-                    contentAlignment = Alignment.Center) {
-                    Box(Modifier.width((w * 0.3f).coerceIn(40.dp, 140.dp)).height(5.dp).clip(RoundedCornerShape(50)).background(Color(0xE6FFFFFF)))
-                }
-            }
+            // fork: the bottom bar is gone entirely. Resizing works from a transparent hot zone along the window's
+            // bottom edge (Overlay.onBar), so no handle is ever drawn — the white strip that appeared on every tap
+            // (and lingered into the small window) was the whole complaint.
 
             // Title pill: a handle (drag or hold it to move the window, also while you hold the screen).
             Row(
                 Modifier.align(Alignment.TopStart).padding(start = (7 * k).dp, top = (7 * k).dp).widthIn(max = w - (70 * k).dp)
-                    .height(CHIP_H * k).tapOrEat { Overlay.showBar() }.clip(RoundedCornerShape(50)).background(chip)
+                    // fork: a tap on the title no longer summons the resize bar (it only ever flashed on and off).
+                    .height(CHIP_H * k).tapOrEat {}.clip(RoundedCornerShape(50)).background(chip)
                     .padding(horizontal = (8 * k).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1236,7 +1460,9 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
             if (action != null) {
                 val dark = action.second == Palette.takeover
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = (8 * k).dp + if (Overlay.barShown.value) Overlay.BAR_ZONE.dp else 0.dp)
+                    // fork: no + BAR_ZONE any more — the bar is gone, and that term was what made this button jump up
+                    // for 2.5 s after any tap and drop back when the bar timer expired.
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = (8 * k).dp)
                         .clip(RoundedCornerShape(50)).background(action.second).clickable(onClick = action.third)
                         .padding(horizontal = (11 * k).dp, vertical = (5 * k).dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1330,7 +1556,7 @@ private fun PictureLayer(owner: String, k: Float, picture: (@Composable (String)
                         if (!ch.pressed) { up = true; break }
                     }
                 } finally { hold = 0f }
-                if (up && !held && !Overlay.frameClaimed) { Overlay.hintAt.longValue = SystemClock.uptimeMillis(); Overlay.showBar() }
+                if (up && !held && !Overlay.frameClaimed) { Overlay.hintAt.longValue = SystemClock.uptimeMillis() }
             }
         }
     }) {
@@ -1387,9 +1613,37 @@ private fun RoundBtn(icon: ImageVector, desc: String, bg: Color, k: Float, onCli
  * colour as the big window (rainbow while the AI acts) — the app's own mark, so it reads as "the background screen".
  */
 @Composable
-internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
+internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0, flashing: Boolean = false) {
     val shape = if (right) RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp) else RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp)
     val glass = listOf(Color(0xF0262A38), Color(0xF014161F))
+    // fork: a command ran with the 滚动 switch off — say so on the tab itself. A bright edge that breathes once,
+    // the same "something is running" language the picture uses, without opening anything over the user's screen.
+    // (Kept separate from [asking]: that one also swaps the little phone for a question mark and pulses forever.)
+    if (flashing && asking == 0) {
+        val glow = if (shouldAnimateLook()) {
+            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "flash")
+            t.animateFloat(0.25f, 1f,
+                androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(420), androidx.compose.animation.core.RepeatMode.Reverse),
+                label = "flashPulse").value
+        } else 1f
+        Box(
+            Modifier.width(Overlay.TAB_W.dp).height(Overlay.TAB_H.dp)
+                .shadow((18 * glow).dp, shape, ambientColor = Palette.standby, spotColor = Palette.standby)
+                .clip(shape)
+                .background(Brush.horizontalGradient(if (right) glass else glass.reversed()))
+                .border((1.5f + glow).dp, Palette.standby.copy(alpha = 0.55f + 0.45f * glow), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(width = 11.dp, height = 20.dp)
+                    .clip(RoundedCornerShape(3.5.dp)).background(Color(0xFF0B0D14)),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.standby.copy(alpha = 0.9f)))
+            }
+        }
+        return
+    }
     // 1.3 beta2: an agent is waiting for an answer: the folded tab says so by itself (the user may never open the
     // notification shade). Amber, pulsing, with a question mark where the little phone is: unlike standby and acting.
     if (asking > 0) {
@@ -1436,13 +1690,16 @@ internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
  * injecting into the screen or moving the window; the window is still moved by its title pill.
  */
 @Composable
-private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
+private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>, compact: Boolean = false) {
     val s by BackgroundOperation.state.collectAsState()
     val autoScroll = s.termAutoscroll
     // r38: 开关开着时打开页面就停在最下面（initialFirstVisibleItemIndex）；关着时从最上面开始。
     // r46: 第一次弹起（popScrollAt，有请求）也从最下面开始，哪怕开关关着——弹出来要看到最新那条命令。
     val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = if ((autoScroll || s.popScrollAt > 0L) && entries.isNotEmpty()) entries.size - 1 else 0)
+        // fork: a terminal page opens at the bottom, always. The switch decides whether it KEEPS following new output
+        // while you watch; it never meant "start me at the oldest run", which is what "off ⇒ index 0" did — opening
+        // the window showed the top of a 500-entry log and looked empty.
+        initialFirstVisibleItemIndex = if (entries.isNotEmpty()) entries.size - 1 else 0)
     // r38: 开关开着时，每来一条新命令就直接滚到底部，不再判断“是否已在底部附近”。
     // 开关打开的瞬间也会滚到底部；关着时不自动滚，由用户手动滑。
     // r43: key 不能是 entries.size——内存日志满 50 条后 size 永远停在 50，key 不变、effect
@@ -1452,9 +1709,13 @@ private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
     // （run 里先弹、跑完才记），所以等最新一条记录的时间 >= 弹起时间再滚——也就是这条命令
     // 的结果到了——滚完把请求清掉，后面的命令不再滚。开关开着时 popScrollAt 不用管，
     // 自动滚本来就会滚；这时顺带把残留的请求清掉，免得它以后开关关了又冒出来滚一次。
-    LaunchedEffect(entries.lastOrNull()?.id, autoScroll, s.popScrollAt) {
+    // fork: the small window always follows the newest run. It is a peek at what the agent is doing, not a reader —
+    // there is room for a line or two, so being parked on old output means showing nothing useful. The 滚动 switch
+    // still governs the normal window and the full-screen page.
+    val follow = compact || autoScroll
+    LaunchedEffect(entries.lastOrNull()?.id, follow, s.popScrollAt) {
         if (entries.isEmpty()) return@LaunchedEffect
-        if (autoScroll) {
+        if (follow) {
             if (s.popScrollAt > 0L) BackgroundOperation.clearPopScroll()
             listState.scrollToItem(entries.size - 1)
             return@LaunchedEffect
@@ -1469,9 +1730,17 @@ private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
     }
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0B0D14))
-            .padding(start = (10 * k).dp, end = (10 * k).dp, top = (46 * k).dp, bottom = (44 * k).dp),
+            .padding(
+                start = (if (compact) 6f else 10 * k).dp, end = (if (compact) 6f else 10 * k).dp,
+                // compact = the small window: its own title chip sits above, so the 46 dp reserved for the floating
+                // window's pill and the 44 dp for the stop button are wasted and were what squeezed the switch out.
+                top = (if (compact) 30f else 46 * k).dp, bottom = (if (compact) 30f else 44 * k).dp,
+            ),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The header (what this is, who runs it, the auto-scroll switch) needs a window wide enough to hold it. In the
+        // small window it was clipped at the right edge and stole the only lines of log there was room for; a tap on
+        // the window expands it, where the switch is reachable.
+        if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(trPair("终端", "Terminal"), color = Color.White, fontSize = (12 * k).sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width((6 * k).dp))
             Text(trPair("KernelSU root · uid 0", "KernelSU root · uid 0"), color = Color(0x88FFFFFF), fontSize = (10 * k).sp)
@@ -1487,7 +1756,7 @@ private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
                 Box(Modifier.size(maxOf((18 * k).dp, 16.dp)).clip(CircleShape).background(Color.White))
             }
         }
-        Spacer(Modifier.height((6 * k).dp))
+        if (!compact) Spacer(Modifier.height((6 * k).dp))
         if (entries.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(trPair("还没有跑过命令\n用 vscreen shell 跑", "No commands run yet\nrun one with vscreen shell"),
@@ -1498,13 +1767,18 @@ private fun TerminalView(k: Float, entries: List<VScreenTerminal.Entry>) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(end = (8 * k).dp)) {
                     items(entries, key = { it.id }) { e -> TerminalEntryView(e, k, collapsible = true) }
                 }
-                TerminalScrollbar(listState)
+                if (!compact) TerminalScrollbar(listState)
             }
         }
     }
 }
 
 // 终端条目跑完的时间，和历史页 formatTime 同格式（MM-dd HH:mm:ss），不再显示耗时毫秒。
+/** fork: output lines shown before the rest is folded behind a "more" line. */
+private const val LONG_OUTPUT_LINES = 15
+/** fork: characters kept per output line before it is cut (see the note in TerminalEntryView). */
+private const val MAX_LINE_CHARS = 400
+
 private fun formatTime(ms: Long): String =
     SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
 
@@ -1525,17 +1799,41 @@ internal fun TerminalEntryView(e: VScreenTerminal.Entry, k: Float, collapsible: 
     val hasOutput = e.stdout.isNotEmpty() || e.stderr.isNotEmpty()
     val showOutput = !collapsible || expanded
     Column(Modifier.fillMaxWidth().padding(vertical = (4 * k).dp)) {
+        // fork: long-press copies, a tap does nothing. `onClick = {}` is still a click handler — it fires on the first
+        // up, so a short touch copied before the long press had a chance to run. A plain clickable with its own
+        // threshold and an explicit duration check leaves short taps inert.
+        var pressAt by remember { mutableLongStateOf(0L) }
         Text("$ " + e.command, color = Color(0xFF7CC8FF), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp,
             modifier = Modifier.clip(RoundedCornerShape(4.dp))
-                .combinedClickable(onClick = {}, onLongClick = {
-                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("command", e.command))
-                    Toast.makeText(ctx, trPair("已复制", "Copied"), Toast.LENGTH_SHORT).show()
-                })
+                .pointerInput(e.id) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        val t0 = SystemClock.uptimeMillis()
+                        val up = waitForUpOrCancellation()
+                        // 500 ms: the same length the platform uses for a long press.
+                        if (up != null && SystemClock.uptimeMillis() - t0 >= 500L) {
+                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("command", e.command))
+                            Toast.makeText(ctx, trPair("已复制", "Copied"), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 .padding(vertical = (1 * k).dp))
-        if (showOutput) {
-            if (e.stdout.isNotEmpty()) Text(e.stdout.trimEnd('\n'), color = Color(0xFFE8E8E8), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp)
-            if (e.stderr.isNotEmpty()) Text(e.stderr.trimEnd('\n'), color = Color(0xFFFF8A8A), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp)
+        // fork: a run whose output is a wall of text (a base64 dump, a build log) is capped even on the full-screen page —
+        // the whole output used to be printed there, which pushed every other record off the screen.
+        val outLines = (e.stdout + e.stderr).trimEnd('\n').lines()
+        val longOutput = outLines.size > LONG_OUTPUT_LINES
+        val shown = if (showOutput && (!longOutput || expanded)) outLines else outLines.take(LONG_OUTPUT_LINES)
+        if (shown.isNotEmpty()) {
+            // fork: one line can be tens of thousands of characters (a base64 blob inside a command). Laying that out
+            // costs more than the rest of the list together, and it is unreadable anyway — cap each line.
+            val text = shown.joinToString("\n") { line -> if (line.length > MAX_LINE_CHARS) line.take(MAX_LINE_CHARS) + " …" else line }
+            val errOnly = e.stdout.isEmpty() && e.stderr.isNotEmpty()
+            Text(text, color = if (errOnly) Color(0xFFFF8A8A) else Color(0xFFE8E8E8), fontFamily = FontFamily.Monospace, fontSize = (11 * k).sp)
+            if (longOutput && !expanded)
+                Text(trPair("… 还有 ${outLines.size - LONG_OUTPUT_LINES} 行，点开看全部 ▾", "… ${outLines.size - LONG_OUTPUT_LINES} more lines, tap to show ▾"),
+                    color = Color(0xFF7CC8FF), fontSize = (10 * k).sp,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { expanded = true }.padding(vertical = (1 * k).dp))
         }
         if (e.exitCode != 0) Text(
             if (e.timedOut) trPair("⏱ 超时，已终止（退出码 124，${formatTime(e.atMs)}）", "⏱ timed out, killed (exit 124, ${formatTime(e.atMs)})")
@@ -1543,7 +1841,7 @@ internal fun TerminalEntryView(e: VScreenTerminal.Entry, k: Float, collapsible: 
             color = Color(0xFFFFB347), fontSize = (10 * k).sp)
         else Text(trPair("✓ 退出码 0（${formatTime(e.atMs)}）", "✓ exit 0 (${formatTime(e.atMs)})"),
             color = Color(0xFF8FD694), fontSize = (10 * k).sp)
-        if (collapsible && hasOutput) {
+        if (collapsible && hasOutput && !longOutput) {
             val lines = (e.stdout + e.stderr).trimEnd('\n').lines().size
             Text(
                 if (expanded) trPair("收起 ▴", "Collapse ▴")

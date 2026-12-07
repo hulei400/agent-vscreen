@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import com.kilon.agentvscreen.trPair
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -111,6 +113,74 @@ import kotlin.math.hypot
  * to the background screen, and the bottom bar gives back / home / typing / enter. Stop, hand back and "move this
  * app to my screen" are one tap away.
  */
+/**
+ * fork-only: the full-screen terminal page.
+ *
+ * On disk `terminal-history.jsonl` keeps the last 500 runs; the in-memory log holds only the 50 of this process, so a
+ * page fed from the log alone looked empty after every restart. The page loads the file (on IO, it is a couple of
+ * megabytes) and merges the live entries on top, so a run appears the moment it finishes and older ones stay.
+ */
+@Composable
+private fun FullscreenTerminal(s: BackgroundOperation.State, modifier: Modifier = Modifier) {
+    val live by com.kilon.agentvscreen.core.VScreenTerminal.log.collectAsState()
+    // Keyed on the app context only: the file is read once per page, not on every new command.
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val stored by androidx.compose.runtime.produceState(initialValue = emptyList<com.kilon.agentvscreen.core.VScreenTerminal.Entry>()) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { com.kilon.agentvscreen.core.VScreenTerminalHistory.load() }.getOrDefault(emptyList())
+        }
+    }
+    // Stored history first, then this process's runs that the file has not got yet (same id never shows twice).
+    val entries = remember(stored, live) {
+        val seen = HashSet<Long>(stored.size + live.size)
+        val out = ArrayList<com.kilon.agentvscreen.core.VScreenTerminal.Entry>(stored.size + live.size)
+        for (e in stored) if (seen.add(e.id)) out += e
+        for (e in live) if (seen.add(e.id)) out += e
+        out.sortedBy { it.id }
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = if (entries.isNotEmpty()) entries.size - 1 else 0)
+    androidx.compose.runtime.LaunchedEffect(entries.lastOrNull()?.id) {
+        if (entries.isNotEmpty() && s.termAutoscroll) listState.scrollToItem(entries.size - 1)
+    }
+    val autoScroll = s.termAutoscroll
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(trPair("终端", "Terminal"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            Text("KernelSU root · uid 0", color = Color(0x88FFFFFF), fontSize = 11.sp)
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            // fork (r38/r44): the auto-scroll switch, same look and the same shared state as the floating window — one
+            // switch governs scrolling here, there, and whether a later run pops the window up.
+            Box(Modifier.size(width = 44.dp, height = 26.dp)
+                .clip(RoundedCornerShape(50)).background(if (autoScroll) Color(0xFF7CC8FF) else Color(0x44FFFFFF))
+                .clickable { BackgroundOperation.setTermAutoscroll(!autoScroll) }.padding(3.dp),
+                contentAlignment = if (autoScroll) Alignment.CenterEnd else Alignment.CenterStart) {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(Color.White))
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+            Text(trPair("滚动", "Auto-scroll"),
+                color = if (autoScroll) Color(0xFF7CC8FF) else Color(0x66FFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { BackgroundOperation.setTermAutoscroll(!autoScroll) })
+            if (entries.isNotEmpty()) {
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Text("${entries.size}", color = Color(0x66FFFFFF), fontSize = 11.sp)
+            }
+        }
+        // fork: the list and its scrollbar share one Box — the scrollbar is a BoxScope extension and floats over the
+        // list's right edge (the LazyColumn keeps a trailing content padding so text never runs under the thumb).
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                state = listState, modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 10.dp),
+            ) {
+                items(count = entries.size, key = { i -> entries[i].id }) { i -> TerminalEntryView(entries[i], 1.0f) }
+            }
+            TerminalScrollbar(listState)
+        }
+    }
+}
+
 class FullscreenActivity : PageActivity() {
     override val closeWhenHidden = true
     // The floating window shows the same picture: it steps aside while this page is in front.
@@ -161,14 +231,21 @@ class FullscreenActivity : PageActivity() {
                 val session = s.ownerSessionId
                 val p by pane
                 val screenUp = session != null && s.displayId != null
+                // fork-only: the one condition for "this page shows the terminal" — no background screen at all, or the
+                // terminal page is the one picked. The render branch and the close-early check below MUST use this same
+                // value: with two different tests the page rendered the log and closed itself in the same frame, which
+                // is what looked like an empty black page.
+                val terminalPage = s.displayId == null || s.page == BackgroundOperation.ViewPage.TERMINAL
                 val saving = lesson is com.kilon.agentvscreen.cmd.Lesson.Review || lesson is com.kilon.agentvscreen.cmd.Lesson.Ending
                 // DESIGN §2.3: the screen went away: a lesson waiting to be saved keeps this page (its save pane);
                 // otherwise the page closes as before. Saved or discarded on the save pane: back to the floating window.
-                LaunchedEffect(screenUp, saving, p) {
+                LaunchedEffect(screenUp, saving, p, terminalPage) {
                     when {
                         p == Pane.REVIEW && !saving -> back()
                         !screenUp && saving -> { pane.value = Pane.REVIEW; Surface.report(Pane.REVIEW) }
-                        !screenUp -> back()
+                        // fork-only: with no background screen this page still has something to show — the terminal
+                        // page of the floating window. Closing it here made 全屏 bounce straight back.
+                        !screenUp && !terminalPage -> back()
                     }
                 }
                 val takenOver = s.takeoverSessionId != null
@@ -185,7 +262,12 @@ class FullscreenActivity : PageActivity() {
                             Text(tr(S.fullscreen_activity_writing_down_the_steps), fontSize = 15.sp)
                         }
                     }
-                    session != null -> FullScreen(session)
+                    // fork-only: without a session there is normally nothing to show, but with no background screen
+                    // the page still has the terminal — calling nothing here was the black page.
+                    // fork-only: without a session there is normally nothing to show, but with no background screen
+                    // the page still has the terminal — calling nothing here was the black page. The empty id is
+                    // harmless: every control that needs a real session is disabled without a screen.
+                    session != null || terminalPage -> FullScreen(session ?: "")
                 }
             }
         }
@@ -196,6 +278,8 @@ class FullscreenActivity : PageActivity() {
     @Composable
     private fun FullScreen(session: String) {
         val s by BackgroundOperation.state.collectAsState()
+        // fork-only: same condition as the caller — no screen at all, or the terminal page is the one picked.
+        val terminalPage = s.displayId == null || s.page == BackgroundOperation.ViewPage.TERMINAL
         val mode = modeOf(s)
         val takenOver = mode == Mode.TAKEOVER
         var typing by remember { mutableStateOf(false) }
@@ -281,6 +365,11 @@ class FullscreenActivity : PageActivity() {
         val navBottom = WindowInsets.navigationBars.getBottom(density).toFloat()
         val showCard = req != null || recording || prepId != null
         Box(Modifier.fillMaxSize().background(Color(0xFF07080D))) {
+            // fork-only: with no background screen (or on the terminal page) this page shows the terminal log, the
+            // same entries the floating window shows. Without this it was an empty black page.
+            if (terminalPage) {
+                FullscreenTerminal(s, Modifier.fillMaxSize().padding(top = 56.dp, bottom = 96.dp, start = 14.dp, end = 14.dp))
+            } else
             // The picture, fitted, with its border.
             BoxWithConstraints(Modifier.fillMaxSize().padding(top = with(density) { topEdge.toDp() } + 6.dp,
                 bottom = with(density) { (rowH + navBottom).toDp() } + 24.dp + 6.dp, start = 14.dp, end = 14.dp),

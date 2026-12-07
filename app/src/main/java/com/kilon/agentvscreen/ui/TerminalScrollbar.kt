@@ -56,47 +56,72 @@ fun BoxScope.TerminalScrollbar(listState: LazyListState) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var trackHeightPx by remember { mutableIntStateOf(0) }
-    val layoutInfo = listState.layoutInfo
-    val visible = layoutInfo.visibleItemsInfo
-    val viewportHeight = layoutInfo.viewportSize.height.toFloat()
-    if (visible.isEmpty() || layoutInfo.totalItemsCount == 0 || viewportHeight <= 0f || trackHeightPx <= 0) {
+    if (trackHeightPx <= 0) {
         // Nothing to show yet: keep a size-measuring strip so we learn the track height.
         Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp)
             .onSizeChanged { trackHeightPx = it.height })
         return
     }
-    // Estimate the full content height from the average visible item; the 8/10dp
-    // arrangement spacing is not in the item sizes, so this is a slight underestimate
-    // (thumb a touch bigger than the true fraction) — fine for a scrollbar.
-    val avgItemHeight = visible.sumOf { it.size }.toFloat() / visible.size
-    val totalHeight = avgItemHeight * layoutInfo.totalItemsCount
-    if (totalHeight <= viewportHeight) return // List fits: nothing to scroll.
-    val maxScroll = totalHeight - viewportHeight
-    val scrollOffset = listState.firstVisibleItemIndex * avgItemHeight + listState.firstVisibleItemScrollOffset
-    val thumbHeightPx = maxOf(
-        (viewportHeight / totalHeight * trackHeightPx),
-        with(density) { 24.dp.toPx() },
-    )
-    val thumbOffsetPx =
-        ((trackHeightPx - thumbHeightPx) * (scrollOffset / maxScroll).coerceIn(0f, 1f)).toInt()
-    val dragRatio = totalHeight / viewportHeight
+
+    // 2.0.3 fork: the numbers are derived, so a scroll tick restarts this composable only when the thumb actually
+    // moves. Before, every frame recomputed from layoutInfo (summing the visible item sizes, dividing, converting) and
+    // a list of 500 records — some with tens of thousands of characters — made dragging the bar stutter.
+    val geometry by remember(listState, trackHeightPx, density) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            val viewport = info.viewportSize.height.toFloat()
+            if (visible.isEmpty() || info.totalItemsCount == 0 || viewport <= 0f) null
+            else {
+                // The full height is an estimate from the average visible item (arrangement spacing is not in item
+                // sizes, so it is a slight underestimate: the thumb ends up a touch big). Fine for a scrollbar.
+                val avg = visible.sumOf { it.size }.toFloat() / visible.size
+                val total = avg * info.totalItemsCount
+                if (total <= viewport) null
+                else Geometry(
+                    total = total, viewport = viewport, avg = avg,
+                    index = listState.firstVisibleItemIndex,
+                    offsetInItem = listState.firstVisibleItemScrollOffset,
+                )
+            }
+        }
+    }
+    val geo = geometry ?: return
+    val track = trackHeightPx.toFloat()
+    val thumbHeight = maxOf(track / (geo.total / geo.viewport), with(density) { 24.dp.toPx() })
+    val maxScroll = (geo.total - geo.viewport).coerceAtLeast(1f)
+    val scrollOffset = geo.index * geo.avg + geo.offsetInItem
+    val thumbOffset = ((track - thumbHeight) * (scrollOffset / maxScroll).coerceIn(0f, 1f)).toInt()
+
+    // Dragging jumps to where the thumb is put (a pixel of track is (total / track) pixels of content) instead of
+    // queueing a scrollBy per sample through a coroutine, which is what made a fast drag lag behind the finger.
     Box(
         Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp)
             .onSizeChanged { trackHeightPx = it.height }
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
-                    scope.launch { listState.scrollBy(delta * dragRatio) }
+                    val perTrackPx = (geo.total - geo.viewport) / ((track - thumbHeight).coerceAtLeast(1f))
+                    scope.launch { listState.scrollBy(delta * perTrackPx) }
                 },
             ),
     ) {
         Box(
             Modifier.align(Alignment.TopStart)
-                .offset { IntOffset(0, thumbOffsetPx) }
+                .offset { IntOffset(0, thumbOffset) }
                 .width(4.dp)
-                .height(with(density) { thumbHeightPx.toDp() })
+                .height(with(density) { thumbHeight.toDp() })
                 .clip(RoundedCornerShape(50))
                 .background(Color(0x59FFFFFF)),
         )
     }
 }
+
+/** What the scrollbar needs to place its thumb; recomputed only when the list actually scrolls. */
+private data class Geometry(
+    val total: Float,
+    val viewport: Float,
+    val avg: Float,
+    val index: Int,
+    val offsetInItem: Int,
+)

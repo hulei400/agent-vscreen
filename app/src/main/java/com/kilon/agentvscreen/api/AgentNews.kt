@@ -77,8 +77,20 @@ object AgentNews {
      */
     fun since(since: Int): List<Abilities.Ability> = Abilities.changedSince(since).filter { it.changed <= BuildConfig.VERSION_CODE }
 
+    /**
+     * fork: the fork's own history uses versionCodes that upstream spent on different versions — 23 is "1.4.2-fork"
+     * here and "1.3.0-beta10" upstream, so an agent that recorded its note under v23 was told it held a note from a
+     * release it never ran. These entries win over both tables; a code is only looked up upstream when the fork has
+     * no record of it.
+     */
+    private val FORK_NAMES: Map<Int, String> = mapOf(
+        23 to "1.4.2-fork",
+    )
+
     fun nameOf(code: Int): String =
-        com.kilon.agentvscreen.Changes.versionNameOf(code)
+        if (code == com.kilon.agentvscreen.BuildConfig.VERSION_CODE) com.kilon.agentvscreen.BuildConfig.VERSION_NAME
+        else FORK_NAMES[code]
+            ?: com.kilon.agentvscreen.Changes.versionNameOf(code)
             ?: NAMES.filterKeys { it <= code }.maxByOrNull { it.key }?.value
             ?: tr(S.agent_news_an_earlier_version)
 

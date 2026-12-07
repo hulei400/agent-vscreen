@@ -2,6 +2,7 @@ package com.kilon.agentvscreen.core
 
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
+import com.kilon.agentvscreen.trPair
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -136,6 +137,8 @@ object BackgroundOperation {
         val popScrollAt: Long = 0L,
         /** Which page the floating window shows: the screen preview or the terminal. */
         val page: ViewPage = ViewPage.SCREEN,
+        /** fork: a command ran while the 滚动 switch was off — the edge tab lights up for a moment (see popTerminalWindow). */
+        val tabFlashAt: Long = 0L,
     ) {
         val agentTitle: String? get() = titleText?.takeIf { titleSession != null && titleSession == ownerSessionId }
     }
@@ -545,8 +548,40 @@ object BackgroundOperation {
      */
     fun popTerminalWindow() {
         val s = _state.value
+        // The user's rule: the 滚动 switch decides HOW a command shows itself, never whether it does.
+        //   switch ON  → the window comes up as before (this function's body below).
+        //   switch OFF → no window at all; just the edge tab lights up for a moment, the same "something is running"
+        //                signal the screen itself gives. Checked first so no branch below can open a window.
+        if (!s.termAutoscroll) {
+            // The flash has to make the window exist before the overlay can act on it: showNowIfEligible() gates on
+            // terminalPopAt, and a window that is not there renders nothing — an effect inside it would never run.
+            // terminalPopAt here only means "there is activity to show"; the terminal page is NOT opened (the page is
+            // switched in the branches below, which this returns before).
+            _state.update {
+                it.copy(
+                    tabFlashAt = System.currentTimeMillis(),
+                    terminalPopAt = System.currentTimeMillis(),
+                    windowHidden = false,
+                )
+            }
+            return
+        }
         val docked = dockedProvider?.invoke() ?: false
         val now = System.currentTimeMillis()
+        // fork-only: with no background screen the window has nothing but its terminal page to show, so a run always
+        // brings that page up. Without this the page stayed whatever it was (the picture), and the full-screen page
+        // saw nothing to show and closed itself at once.
+        if (s.displayId == null) {
+            _state.update {
+                it.copy(
+                    terminalPopAt = now, windowHidden = false, page = ViewPage.TERMINAL,
+                    undockRequested = if (docked) true else it.undockRequested,
+                    undockRequestedAt = if (docked) now else it.undockRequestedAt,
+                    popScrollAt = if (!it.termAutoscroll) now else it.popScrollAt,
+                )
+            }
+            return
+        }
         val neverAttached = s.displayId == null && s.terminalPopAt == 0L
         if (s.windowHidden || neverAttached) {
             _state.update {
@@ -560,12 +595,11 @@ object BackgroundOperation {
             return
         }
         if (docked) {
-            if (!s.termAutoscroll) return
+            // fork: with the switch on, a run switches the page to the terminal but leaves the window where the user put
+            // it. Unfolding the edge tab here meant every single command threw the window open over the screen; the tab
+            // already marks activity, and opening it is the user's tap (or was the switch's job before this changed).
             _state.update {
-                it.copy(
-                    terminalPopAt = now, windowHidden = false, page = ViewPage.TERMINAL,
-                    undockRequested = true, undockRequestedAt = now,
-                )
+                it.copy(terminalPopAt = now, windowHidden = false, page = ViewPage.TERMINAL)
             }
             return
         }
@@ -1002,7 +1036,13 @@ object BackgroundOperation {
      */
     fun closeWindow(): String {
         val s = _state.value
-        val owner = s.ownerSessionId ?: return tr(S.background_operation_no_screen)
+        // fork-only: with no screen the window may still be up for its terminal page (a shell run popped it).
+        // × must dismiss it there too, instead of only reporting "no screen".
+        val owner = s.ownerSessionId
+        if (owner == null) {
+            _state.update { it.copy(windowHidden = true, terminalPopAt = 0L) }
+            return trPair("小窗已收起", "Window hidden")
+        }
         // 1.4.2: the user's own screen (opened from the app) closes when they close its window.
         if (ManualScreen.isManual(owner)) {
             _state.update { it.copy(windowHidden = false) }
@@ -1028,8 +1068,19 @@ object BackgroundOperation {
         return tr(S.background_operation_window_hidden_the_ai_keeps)
     }
 
+    /** fork: put the window away without ending anything — used when a command's flash is over. */
+    fun hideWindow() { _state.update { it.copy(windowHidden = true) } }
+
     /** 1.1.6: bring the hidden window back (notification action, app home). */
-    fun showWindow() { _state.update { it.copy(windowHidden = false) } }
+    fun showWindow() {
+        _state.update {
+            // fork-only: with no screen the window exists for its terminal page. An earlier × zeroed terminalPopAt,
+            // so "显示小窗" from the notification had nothing to bring back (it looked like it bounced away again).
+            if (it.displayId == null && it.terminalPopAt == 0L)
+                it.copy(windowHidden = false, terminalPopAt = System.currentTimeMillis(), page = ViewPage.TERMINAL)
+            else it.copy(windowHidden = false)
+        }
+    }
 
     /**
      * 1.1.6: one text for every USER_STOPPED refusal, so the agent can tell the user exactly when it happened and how to
@@ -1102,7 +1153,7 @@ object BackgroundOperation {
                 val prev = s.ownerSessionId
                 if (!tasks.containsKey(sid)) tasks[sid] = TaskInfo(sid)
                 _state.update {
-                    it.copy(ownerSessionId = sid, idle = false, takeoverSessionId = null,
+                    it.copy(ownerSessionId = sid, idle = false, takeoverSessionId = null, page = ViewPage.SCREEN,
                         note = tr(S.background_operation_took_over_the_screen_left, cur.displayId))
                 }
                 VScreenAwake.reconcile(tr(S.background_operation_take_over_display))
@@ -1140,7 +1191,7 @@ object BackgroundOperation {
                     hostRestartNote = why
                     rememberHostPid()
                     _state.update {
-                        it.copy(displayId = d.displayId, generation = d.generation, ownerSessionId = sid, idle = false,
+                        it.copy(displayId = d.displayId, generation = d.generation, ownerSessionId = sid, idle = false, page = ViewPage.SCREEN,
                             note = tr(S.background_operation_picked_up_the_screen_left, why))
                     }
                     InputReach.invalidate(d.displayId)
@@ -1166,7 +1217,7 @@ object BackgroundOperation {
             fenceNow(d)
             if (!tasks.containsKey(sid)) tasks[sid] = TaskInfo(sid)
             _state.update {
-                it.copy(displayId = d.displayId, generation = d.generation, ownerSessionId = sid, idle = false, note = null)
+                it.copy(displayId = d.displayId, generation = d.generation, ownerSessionId = sid, idle = false, note = null, page = ViewPage.SCREEN)
             }
             InputReach.invalidate(d.displayId)
             VScreenAwake.reconcile(tr(S.background_operation_created_display))
